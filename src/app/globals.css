@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --color-mata-50: #f1f7f3;
+  --color-mata-100: #dcebe1;
+  --color-mata-200: #bcd8c6;
+  --color-mata-300: #8fbda2;
+  --color-mata-400: #5f9c7a;
+  --color-mata-500: #3e7f5e;
+  --color-mata-600: #217552;
+  --color-mata-700: #166344;
+  --color-mata-800: #144f37;
+  --color-mata-900: #143e2e;
+  --color-mata-950: #0b241a;
+  --color-ouro: #edbd5d;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: #f3f6f3;
+  color: var(--color-mata-950);
+}
+
+input[type="date"] {
+  min-height: 2.75rem;
+}
+
+@keyframes subir {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.animar-folha {
+  animation: subir 0.22s ease-out;
+}
+
+@media print {
+  .nao-imprimir {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+  main {
+    padding: 0 !important;
+  }
+}
+
+/* ---------- Ajustes de celular ---------- */
+/* Nada pode ficar mais largo que a tela (evita arrastar para o lado). "clip" não quebra o cabeçalho fixo. */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+/* iPhone dá zoom automático em campos com letra < 16px e não volta. */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em);
+}
+
+/* Campos de data/mês do iOS têm largura mínima própria e estouram a grade. */
+input[type="date"],
+input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  width: 100%;
+  display: block;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="month"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/* Textos longos sem espaço (e-mails, endereços) quebram em vez de alargar a página. */
+main {
+  overflow-wrap: break-word;
+}
