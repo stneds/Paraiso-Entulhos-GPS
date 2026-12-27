@@ -4,16 +4,15 @@ import { useState } from "react";
 import { useStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { REGRAS_SENHA, validarSenha } from "@/lib/senha";
-import { Modal, btn, useUI } from "./ui";
+import { btn, useUI } from "./ui";
 import { LogoComNome } from "./Logo";
 import { CampoSenha } from "./CampoSenha";
 
 /**
- * Definição de nova senha.
- * - primeiroAcesso: tela cheia obrigatória após entrar com senha temporária.
- * - caso contrário: janela "Alterar minha senha".
+ * Tela cheia obrigatória após entrar com senha temporária (gerada pelo administrador).
+ * Fora isso, a senha só é alterada pelo administrador em Configurações → Usuários.
  */
-export function TrocarSenha({ primeiroAcesso = false, onFechar }: { primeiroAcesso?: boolean; onFechar?: () => void }) {
+export function TrocarSenha() {
   const { perfil, session, recarregarPerfil, sincronizar, sair } = useStore();
   const { aviso } = useUI();
   const [senha, setSenha] = useState("");
@@ -36,7 +35,6 @@ export function TrocarSenha({ primeiroAcesso = false, onFechar }: { primeiroAces
       await recarregarPerfil();
       await sincronizar();
       aviso("Senha definida com sucesso.");
-      onFechar?.();
     } catch (err) {
       setErro((err as Error).message);
     } finally {
@@ -78,14 +76,6 @@ export function TrocarSenha({ primeiroAcesso = false, onFechar }: { primeiroAces
       </button>
     </form>
   );
-
-  if (!primeiroAcesso) {
-    return (
-      <Modal aberto titulo="Alterar minha senha" onFechar={() => onFechar?.()}>
-        {formulario}
-      </Modal>
-    );
-  }
 
   return (
     <div className="flex min-h-dvh flex-col bg-mata-900 px-5 pt-[max(3rem,env(safe-area-inset-top))]">

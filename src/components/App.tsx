@@ -5,6 +5,7 @@ import { StoreProvider, useStore } from "@/lib/store";
 import { UIProvider, useUI, btn, campo } from "./ui";
 import { Dashboard } from "./Dashboard";
 import { CaixasPage } from "./CaixasPage";
+import { MapaCaixas } from "./MapaCaixas";
 import { FinanceiroPage } from "./FinanceiroPage";
 import { RelatoriosPage } from "./RelatoriosPage";
 import { HistoricoPage } from "./HistoricoPage";
@@ -15,7 +16,7 @@ import { BuscarPage } from "./BuscarPage";
 import { Logo, LogoComNome } from "./Logo";
 import { CampoSenha } from "./CampoSenha";
 
-export type Pagina = "inicio" | "buscar" | "caixas" | "recolher" | "financeiro" | "relatorios" | "historico" | "dados" | "clientes" | "usuarios";
+export type Pagina = "inicio" | "buscar" | "caixas" | "mapa" | "recolher" | "financeiro" | "relatorios" | "historico" | "dados" | "clientes" | "usuarios";
 export type Navegar = (p: Pagina, filtro?: string) => void;
 
 const ITENS: { id: Pagina; rotulo: string; icone: string }[] = [
@@ -29,12 +30,18 @@ const ITENS: { id: Pagina; rotulo: string; icone: string }[] = [
   { id: "dados", rotulo: "Dados e backup", icone: "⇩" },
 ];
 
-/** Módulo Configurações: abre como lista suspensa no menu. */
-const CONFIG: { id: Pagina; rotulo: string; icone: string; soAdmin?: boolean }[] = [
+type ItemGrupo = { id: Pagina; rotulo: string; icone: string; soAdmin?: boolean };
+
+/** Módulos que abrem como lista suspensa no menu. */
+const GRUPO_CAIXAS: ItemGrupo[] = [
+  { id: "caixas", rotulo: "Controle de caixas", icone: "▤" },
+  { id: "mapa", rotulo: "Mapa de caixas", icone: "⌖" },
+];
+const GRUPO_CONFIG: ItemGrupo[] = [
   { id: "clientes", rotulo: "Clientes", icone: "☺" },
   { id: "usuarios", rotulo: "Usuários", icone: "⚿", soAdmin: true },
 ];
-const PAGINAS_CONFIG = CONFIG.map((c) => c.id);
+const PAGINAS_CAIXAS = GRUPO_CAIXAS.map((c) => c.id);
 const BARRA_INFERIOR: Pagina[] = ["inicio", "buscar", "caixas", "recolher"];
 
 export default function App() {
@@ -61,7 +68,7 @@ function Raiz() {
       </div>
     );
   if (!session && !perfil) return <Login />;
-  if (session && perfil?.trocar_senha) return <TrocarSenha primeiroAcesso />;
+  if (session && perfil?.trocar_senha) return <TrocarSenha />;
   return <Sistema />;
 }
 
@@ -138,9 +145,9 @@ function Sistema() {
   const [pagina, setPagina] = useState<Pagina>("inicio");
   const [filtro, setFiltro] = useState("TODOS");
   const [mais, setMais] = useState(false);
-  const [trocarSenha, setTrocarSenha] = useState(false);
   const { sair } = useStore();
   const { aviso, confirmar } = useUI();
+  const admin = perfil?.papel === "admin";
 
   async function pedirSaida() {
     if (!(await confirmar(`Sair da conta de ${perfil?.nome}?`, { confirmar: "Sair" }))) return;
@@ -162,6 +169,7 @@ function Sistema() {
     inicio: <Dashboard ir={ir} />,
     buscar: <BuscarPage key={"b" + filtro} termoInicial={filtro === "TODOS" ? "" : filtro} />,
     caixas: <CaixasPage key={"c" + filtro} modo="caixas" filtroInicial={filtro} />,
+    mapa: <MapaCaixas />,
     recolher: <CaixasPage key={"r" + filtro} modo="recolher" filtroInicial={filtro} />,
     financeiro: <FinanceiroPage key={"f" + filtro} filtroInicial={filtro} />,
     relatorios: <RelatoriosPage />,
@@ -179,31 +187,30 @@ function Sistema() {
           <LogoComNome subtitulo="Gestão de locações" />
         </div>
         <nav className="space-y-1 overflow-y-auto">
-          {ITENS.map((i) => (
-            <button
-              key={i.id}
-              onClick={() => ir(i.id)}
-              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${pagina === i.id ? "bg-white/15 text-white" : "text-mata-200 hover:bg-white/5"}`}
-            >
-              <span className="w-5 text-center text-base">{i.icone}</span>
-              {i.rotulo}
-            </button>
-          ))}
-          <GrupoConfig pagina={pagina} ir={ir} admin={perfil?.papel === "admin"} escuro />
+          {ITENS.map((i) =>
+            i.id === "caixas" ? (
+              <Grupo key={i.id} rotulo="Caixas" icone={i.icone} itens={GRUPO_CAIXAS} pagina={pagina} ir={ir} admin={admin} escuro />
+            ) : (
+              <button
+                key={i.id}
+                onClick={() => ir(i.id)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${pagina === i.id ? "bg-white/15 text-white" : "text-mata-200 hover:bg-white/5"}`}
+              >
+                <span className="w-5 text-center text-base">{i.icone}</span>
+                {i.rotulo}
+              </button>
+            ),
+          )}
+          <Grupo rotulo="Configurações" icone="⚙" itens={GRUPO_CONFIG} pagina={pagina} ir={ir} admin={admin} escuro />
         </nav>
         <div className="mt-auto space-y-3 px-2">
           <StatusSync />
           <div className="text-xs text-mata-200">
             {perfil?.nome} · {perfil?.papel === "admin" ? "Administrador" : "Operador"}
           </div>
-          <div className="flex gap-3 text-xs font-semibold">
-            <button className="text-mata-100 hover:text-white" onClick={() => setTrocarSenha(true)}>
-              Alterar senha
-            </button>
-            <button className="text-red-200 hover:text-white" onClick={pedirSaida}>
-              Sair
-            </button>
-          </div>
+          <button className="text-xs font-semibold text-red-200 hover:text-white" onClick={pedirSaida}>
+            Sair
+          </button>
         </div>
       </aside>
 
@@ -220,7 +227,10 @@ function Sistema() {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pb-10 lg:pt-8">{conteudo}</main>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pb-10 lg:pt-8">
+          {PAGINAS_CAIXAS.includes(pagina) && <AbasCaixas pagina={pagina} ir={ir} />}
+          {conteudo}
+        </main>
       </div>
 
       {/* Barra inferior (celular) */}
@@ -228,25 +238,13 @@ function Sistema() {
         {BARRA_INFERIOR.map((id) => {
           const item = ITENS.find((i) => i.id === id)!;
           return (
-            <BotaoBarra key={id} ativo={pagina === id} icone={item.icone} rotulo={id === "inicio" ? "Início" : item.rotulo} onClick={() => ir(id)} />
+            <BotaoBarra key={id} ativo={pagina === id || (id === "caixas" && PAGINAS_CAIXAS.includes(pagina))} icone={item.icone} rotulo={id === "inicio" ? "Início" : item.rotulo} onClick={() => ir(id)} />
           );
         })}
-        <BotaoBarra ativo={!BARRA_INFERIOR.includes(pagina)} icone="⋯" rotulo="Mais" onClick={() => setMais(true)} />
+        <BotaoBarra ativo={!BARRA_INFERIOR.includes(pagina) && !PAGINAS_CAIXAS.includes(pagina)} icone="⋯" rotulo="Mais" onClick={() => setMais(true)} />
       </nav>
 
-      {mais && (
-        <MenuMais
-          pagina={pagina}
-          ir={ir}
-          fechar={() => setMais(false)}
-          onTrocarSenha={() => {
-            setMais(false);
-            setTrocarSenha(true);
-          }}
-          onSair={pedirSaida}
-        />
-      )}
-      {trocarSenha && <TrocarSenha onFechar={() => setTrocarSenha(false)} />}
+      {mais && <MenuMais pagina={pagina} ir={ir} admin={admin} fechar={() => setMais(false)} onSair={pedirSaida} />}
     </div>
   );
 }
@@ -260,10 +258,43 @@ function BotaoBarra({ ativo, icone, rotulo, onClick }: { ativo: boolean; icone: 
   );
 }
 
-function GrupoConfig({ pagina, ir, admin, escuro }: { pagina: Pagina; ir: Navegar; admin: boolean; escuro?: boolean }) {
-  const dentro = PAGINAS_CONFIG.includes(pagina);
+/** Abas Controle / Mapa no topo do módulo Caixas (no celular não há barra lateral). */
+function AbasCaixas({ pagina, ir }: { pagina: Pagina; ir: Navegar }) {
+  return (
+    <div className="nao-imprimir mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 shadow-sm ring-1 ring-mata-100 lg:hidden">
+      {GRUPO_CAIXAS.map((g) => (
+        <button
+          key={g.id}
+          onClick={() => ir(g.id)}
+          className={`rounded-xl py-2 text-sm font-semibold transition ${pagina === g.id ? "bg-mata-700 text-white" : "text-stone-600"}`}
+        >
+          {g.icone} {g.rotulo}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Grupo({
+  rotulo,
+  icone,
+  itens,
+  pagina,
+  ir,
+  admin,
+  escuro,
+}: {
+  rotulo: string;
+  icone: string;
+  itens: ItemGrupo[];
+  pagina: Pagina;
+  ir: Navegar;
+  admin: boolean;
+  escuro?: boolean;
+}) {
+  const dentro = itens.some((c) => c.id === pagina);
   const [aberto, setAberto] = useState(dentro);
-  const itens = CONFIG.filter((c) => !c.soAdmin || admin);
+  const visiveis = itens.filter((c) => !c.soAdmin || admin);
   const base = escuro
     ? "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition"
     : "flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left font-semibold";
@@ -271,13 +302,13 @@ function GrupoConfig({ pagina, ir, admin, escuro }: { pagina: Pagina; ir: Navega
   return (
     <div>
       <button className={`${base} ${ativo(dentro && !aberto)}`} onClick={() => setAberto((a) => !a)} aria-expanded={aberto}>
-        <span className={`${escuro ? "w-5 text-base" : "w-6 text-lg"} text-center`}>⚙</span>
-        <span className="flex-1">Configurações</span>
+        <span className={`${escuro ? "w-5 text-base" : "w-6 text-lg"} text-center`}>{icone}</span>
+        <span className="flex-1">{rotulo}</span>
         <span className={`text-xs transition ${aberto ? "rotate-180" : ""}`}>▾</span>
       </button>
       {aberto && (
         <div className={`mt-1 space-y-1 border-l ${escuro ? "ml-5 border-white/15 pl-2" : "ml-7 border-mata-100 pl-2"}`}>
-          {itens.map((c) => (
+          {visiveis.map((c) => (
             <button key={c.id} onClick={() => ir(c.id)} className={`${base} ${escuro ? "py-2" : "py-3"} ${ativo(pagina === c.id)}`}>
               <span className={`${escuro ? "w-5" : "w-6"} text-center`}>{c.icone}</span>
               {c.rotulo}
@@ -289,8 +320,7 @@ function GrupoConfig({ pagina, ir, admin, escuro }: { pagina: Pagina; ir: Navega
   );
 }
 
-function MenuMais({ pagina, ir, fechar, onTrocarSenha, onSair }: { pagina: Pagina; ir: Navegar; fechar: () => void; onTrocarSenha: () => void; onSair: () => void }) {
-  const { perfil } = useStore();
+function MenuMais({ pagina, ir, admin, fechar, onSair }: { pagina: Pagina; ir: Navegar; admin: boolean; fechar: () => void; onSair: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-mata-950/50 lg:hidden" onClick={(e) => e.target === e.currentTarget && fechar()}>
       <div className="animar-folha max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -305,12 +335,8 @@ function MenuMais({ pagina, ir, fechar, onTrocarSenha, onSair }: { pagina: Pagin
             {i.rotulo}
           </button>
         ))}
-        <GrupoConfig pagina={pagina} ir={ir} admin={perfil?.papel === "admin"} />
+        <Grupo rotulo="Configurações" icone="⚙" itens={GRUPO_CONFIG} pagina={pagina} ir={ir} admin={admin} />
         <div className="my-2 border-t border-stone-100" />
-        <button className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left font-semibold text-mata-950" onClick={onTrocarSenha}>
-          <span className="w-6 text-center text-lg">⚿</span>
-          Alterar minha senha
-        </button>
         <button className="flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left font-semibold text-red-700" onClick={onSair}>
           <span className="w-6 text-center text-lg">⎋</span>
           Sair

@@ -48,7 +48,9 @@ registrado nele: `npm run build && npm start`. No celular, a instalação e o GP
 - **Buscar** – digite o número da caixa (ex.: `59`) e veja onde ela está; um botão faz
   **“Recolher e lançar novo cliente”** de uma vez (uma única transação no banco).
 - **Visão geral** – situação das caixas, a receber, inadimplência e alertas de prazo.
-- **Caixas** – *Nova caixa* pede só o nome (padronizado: `caixa10` → `caixa 10`) e nasce DISPONÍVEL.
+- **Caixas** (lista suspensa) – **Controle de caixas** e **Mapa de caixas** (mapa navegável com um pino
+  por caixa na rua, colorido pelo prazo; tocar no pino mostra cliente, endereço, datas e pagamento).
+  No *Controle*, *Nova caixa* pede só o nome (padronizado: `caixa10` → `caixa 10`) e nasce DISPONÍVEL.
   *Nova locação* tem seções: identificação + situação, datas, cliente (lista com busca) + endereço,
   **local da entrega no mapa** (OpenStreetMap: localizar endereço, tocar/arrastar o pino) e pagamento
   (valor da caixa + pagamento recebido, se houver). *Recolher* devolve a caixa como DISPONÍVEL, sem dados anteriores.
@@ -61,7 +63,8 @@ registrado nele: `npm run build && npm start`. No celular, a instalação e o GP
 - **Histórico** – gerado no banco por triggers, com a conta autora.
 - **Dados e backup** – pendências offline e cópia de segurança completa (JSON).
 - **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
-  opcionais; editar e excluir), **Usuários** (só administrador) e **Minha conta**.
+  opcionais; editar e excluir) e **Usuários** (só administrador). Senhas só são alteradas pelo
+  administrador: gera senha temporária para outra pessoa (que cria a própria no 1º acesso) ou define a sua.
 
 ## Offline
 
