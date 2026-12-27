@@ -12,8 +12,7 @@ const FILTROS_CAIXAS = ["TODOS", ...SITUACOES, "VENCIDO", "VENCE HOJE", "SEM PRA
 const FILTROS_RECOLHER = ["TODOS", "RECOLHER", "VENCIDO", "VENCE HOJE", "SEM PRAZO"];
 
 export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher"; filtroInicial: string }) {
-  const { caixas, recolher } = useStore();
-  const { aviso, confirmar } = useUI();
+  const { caixas } = useStore();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState(filtroInicial);
   const [janela, setJanela] = useState<AberturaCaixa | null>(null);
@@ -30,15 +29,7 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
     return l;
   }, [caixas, busca, filtro, modo]);
 
-  async function confirmarRecolhimento(c: Caixa) {
-    if (!(await confirmar(`Confirma que a ${c.codigo} já foi retirada de ${c.endereco || "endereço não informado"}? Ela volta como DISPONÍVEL.`, { confirmar: "Recolhida" }))) return;
-    try {
-      await recolher(c.id);
-      aviso(navigator.onLine ? `${c.codigo} recolhida e disponível.` : "Recolhimento salvo no celular; será enviado ao voltar a internet.");
-    } catch (e) {
-      aviso((e as Error).message);
-    }
-  }
+  const confirmarRecolhimento = useRecolhimento();
 
   return (
     <>
@@ -101,7 +92,22 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
   );
 }
 
-function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: { caixa: Caixa; onEditar: () => void; onNovaLocacao: () => void; onRecolher: () => void }) {
+/** Pergunta e confirma o recolhimento (a caixa volta DISPONÍVEL). */
+export function useRecolhimento() {
+  const { recolher } = useStore();
+  const { aviso, confirmar } = useUI();
+  return async function confirmarRecolhimento(c: Caixa) {
+    if (!(await confirmar(`Confirma que a ${c.codigo} já foi retirada de ${c.endereco || "endereço não informado"}? Ela volta como DISPONÍVEL.`, { confirmar: "Recolhida" }))) return;
+    try {
+      await recolher(c.id);
+      aviso(navigator.onLine ? `${c.codigo} recolhida e disponível.` : "Recolhimento salvo no celular; será enviado ao voltar a internet.");
+    } catch (e) {
+      aviso((e as Error).message);
+    }
+  };
+}
+
+export function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: { caixa: Caixa; onEditar: () => void; onNovaLocacao: () => void; onRecolher: () => void }) {
   const { recebimentos } = useStore();
   const a = alerta(c);
   const d = diasAtePrazo(c);
