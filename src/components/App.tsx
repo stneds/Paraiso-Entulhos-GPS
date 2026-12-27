@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { StoreProvider, useStore } from "@/lib/store";
-import { UIProvider, useUI, btn, campo } from "./ui";
+import { UIProvider, useUI, useTravarRolagem, btn, campo } from "./ui";
 import { Dashboard } from "./Dashboard";
 import { CaixasPage } from "./CaixasPage";
 import { MapaCaixas } from "./MapaCaixas";
@@ -321,9 +321,10 @@ function Grupo({
 }
 
 function MenuMais({ pagina, ir, admin, fechar, onSair }: { pagina: Pagina; ir: Navegar; admin: boolean; fechar: () => void; onSair: () => void }) {
+  useTravarRolagem(true);
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-mata-950/50 lg:hidden" onClick={(e) => e.target === e.currentTarget && fechar()}>
-      <div className="animar-folha max-h-[90dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="fixed inset-0 z-50 flex items-end overscroll-none bg-mata-950/50 lg:hidden" onClick={(e) => e.target === e.currentTarget && fechar()}>
+      <div className="animar-folha max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-stone-200" />
         {ITENS.filter((i) => !BARRA_INFERIOR.includes(i.id)).map((i) => (
           <button

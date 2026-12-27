@@ -5,14 +5,16 @@ import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
 import { SITUACOES } from "@/lib/types";
 import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, normalizar } from "@/lib/utils";
-import { Cabecalho, Tag, Vazio, btn, campo, useUI } from "./ui";
+import { Cabecalho, Tag, Vazio, btn, useUI } from "./ui";
 import { JanelaCaixa, type AberturaCaixa } from "./CaixaForm";
+import { CampoBusca, useSugestoesBusca } from "./Combobox";
 
 const FILTROS_CAIXAS = ["TODOS", ...SITUACOES, "VENCIDO", "VENCE HOJE", "SEM PRAZO", "NO PRAZO"];
 const FILTROS_RECOLHER = ["TODOS", "RECOLHER", "VENCIDO", "VENCE HOJE", "SEM PRAZO"];
 
 export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher"; filtroInicial: string }) {
   const { caixas } = useStore();
+  const sugestoes = useSugestoesBusca();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState(filtroInicial);
   const [janela, setJanela] = useState<AberturaCaixa | null>(null);
@@ -45,7 +47,7 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
       </Cabecalho>
 
       <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top))] z-20 -mx-4 mb-3 space-y-2 bg-[#f3f6f3]/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0">
-        <input className={campo} type="search" placeholder="Buscar caixa, cliente ou endereço" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar" />
+        <CampoBusca valor={busca} onChange={setBusca} sugestoes={sugestoes} placeholder="Buscar caixa, cliente ou endereço" />
         <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
           {(modo === "recolher" ? FILTROS_RECOLHER : FILTROS_CAIXAS).map((f) => (
             <button

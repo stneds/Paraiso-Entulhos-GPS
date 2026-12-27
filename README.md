@@ -59,7 +59,11 @@ registrado nele: `npm run build && npm start`. No celular, a instalação e o GP
   (recolhidas com saldo), **Recebidos** do mês por forma de pagamento e a **planilha antiga**.
   *Informar pagamento* pede data, valor e forma (permite pagamento parcial).
 - **Relatórios** – movimento **por cliente, por caixa e por endereço**, por mês ou datas, com valor,
-  recebido e em aberto; CSV (Excel) e impressão/PDF.
+  recebido e em aberto. Filtro de **status** (coletar, prazo vencido, vence hoje, no prazo, sem prazo,
+  para recolher, recolhidas, recolhidas com atraso, pagamento em aberto) e **lista de locações** com
+  dias de atraso, cliente/telefone, entrega e prazo. **Gerar PDF** monta o relatório no próprio aparelho
+  (jsPDF, ~40 KB) seguindo os filtros, com botões para enviar no WhatsApp (menu de compartilhamento
+  do celular), baixar ou abrir. Não há exportação para planilha.
 - **Histórico** – gerado no banco por triggers, com a conta autora.
 - **Dados e backup** – pendências offline e cópia de segurança completa (JSON).
 - **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail

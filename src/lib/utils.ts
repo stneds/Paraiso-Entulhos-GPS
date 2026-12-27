@@ -210,12 +210,6 @@ export function linkWhatsApp(telefone: string, texto: string): string | null {
 }
 
 // ---------- Arquivos ----------
-const celula = (v: unknown) => {
-  let s = String(v ?? "");
-  if (/^[=+\-@\t\r]/.test(s) && typeof v !== "number") s = "'" + s;
-  return '"' + s.replace(/"/g, '""') + '"';
-};
-
 export function baixarArquivo(nome: string, conteudo: string, tipo: string) {
   const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
   const a = document.createElement("a");
@@ -225,10 +219,6 @@ export function baixarArquivo(nome: string, conteudo: string, tipo: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-export function baixarCSV(nome: string, linhas: unknown[][]) {
-  baixarArquivo(nome, "\ufeff" + linhas.map((l) => l.map(celula).join(";")).join("\r\n"), "text/csv;charset=utf-8");
 }
 
 // ---------- Relatório de movimento ----------
@@ -318,6 +308,77 @@ export function diasComCliente(m: Pick<Movimento, "entrega" | "recolhida_em" | "
   const fim = m.recolhida_em ? dataLocal(m.recolhida_em) : m.situacao === "RECOLHIDA" ? null : hoje();
   if (!fim) return null;
   return Math.max(0, Math.round((Date.parse(fim + "T00:00:00Z") - Date.parse(m.entrega + "T00:00:00Z")) / 86400000));
+}
+
+// ---------- Status para relatórios ----------
+export const STATUS_RELATORIO = [
+  "TODOS",
+  "COLETAR",
+  "VENCIDO",
+  "VENCE HOJE",
+  "NO PRAZO",
+  "SEM PRAZO",
+  "RECOLHER",
+  "RECOLHIDA",
+  "RECOLHIDA COM ATRASO",
+  "EM ABERTO",
+] as const;
+export type StatusRelatorio = (typeof STATUS_RELATORIO)[number];
+
+export const ROTULO_STATUS: Record<StatusRelatorio, string> = {
+  TODOS: "Todos",
+  COLETAR: "Coletar",
+  VENCIDO: "Prazo vencido",
+  "VENCE HOJE": "Vence hoje",
+  "NO PRAZO": "No prazo",
+  "SEM PRAZO": "Sem prazo",
+  RECOLHER: "Para recolher",
+  RECOLHIDA: "Recolhidas",
+  "RECOLHIDA COM ATRASO": "Recolhidas com atraso",
+  "EM ABERTO": "Pagamento em aberto",
+};
+
+/** Status que descrevem a situação atual da caixa na rua (independem do mês de entrega). */
+export const STATUS_ATUAIS: StatusRelatorio[] = ["COLETAR", "VENCIDO", "VENCE HOJE", "NO PRAZO", "SEM PRAZO", "RECOLHER"];
+
+const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate + "T00:00:00Z") - Date.parse(de + "T00:00:00Z")) / 86400000);
+
+/**
+ * Dias além do prazo final: na rua conta até hoje; recolhida conta até a data do recolhimento.
+ * 0 = dentro do prazo; null = sem prazo ou sem data de recolhimento.
+ */
+export function diasDeAtraso(m: Pick<Movimento, "prazo" | "recolhida_em" | "situacao">): number | null {
+  if (!m.prazo) return null;
+  const fim = m.situacao !== "RECOLHIDA" ? hoje() : m.recolhida_em ? dataLocal(m.recolhida_em) : null;
+  if (!fim) return null;
+  return Math.max(0, diasEntre(m.prazo, fim));
+}
+
+/** Situação do prazo de uma locação, para mostrar e exportar. */
+export function statusPrazo(m: Pick<Movimento, "prazo" | "recolhida_em" | "situacao">): string {
+  const atraso = diasDeAtraso(m);
+  if (m.situacao === "RECOLHIDA") return atraso ? "RECOLHIDA COM ATRASO" : "RECOLHIDA";
+  if (!m.prazo) return "SEM PRAZO";
+  const d = diasEntre(hoje(), m.prazo);
+  return d < 0 ? "VENCIDO" : d === 0 ? "VENCE HOJE" : "NO PRAZO";
+}
+
+export function casaStatus(m: Movimento, s: StatusRelatorio): boolean {
+  const rua = m.situacao !== "RECOLHIDA";
+  switch (s) {
+    case "TODOS":
+      return true;
+    case "COLETAR":
+      return rua;
+    case "RECOLHER":
+      return m.situacao === "RECOLHER";
+    case "RECOLHIDA":
+      return !rua;
+    case "EM ABERTO":
+      return (m.saldo ?? 0) > 0;
+    default:
+      return statusPrazo(m) === s;
+  }
 }
 
 // ---------- Períodos ----------

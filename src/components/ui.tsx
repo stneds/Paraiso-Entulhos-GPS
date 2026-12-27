@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 // Etiquetas de situação
 // ---------------------------------------------------------------------
 const VERMELHO = ["VENCIDO", "PENDENTE", "RECOLHER", "INADIMPLENTE"];
-const AMARELO = ["PENDÊNCIA", "PARCIAL", "SEM PRAZO", "VENCE HOJE", "A INFORMAR"];
+const AMARELO = ["PENDÊNCIA", "PARCIAL", "SEM PRAZO", "VENCE HOJE", "A INFORMAR", "RECOLHIDA COM ATRASO"];
 const VERDE = ["PAGO", "DISPONÍVEL", "RECOLHIDA", "NO PRAZO", "SEM COBRANÇA"];
 
 export function Tag({ valor }: { valor: string }) {
@@ -90,22 +90,64 @@ export const campo =
   "block w-full min-w-0 max-w-full rounded-xl border border-mata-200 bg-white px-3 py-2.5 text-base text-mata-950 outline-none transition focus:border-mata-500 focus:ring-4 focus:ring-mata-100";
 
 // ---------------------------------------------------------------------
+// Trava de rolagem da página enquanto há janelas abertas
+// ---------------------------------------------------------------------
+let travas = 0;
+let posicaoSalva = 0;
+
+/**
+ * Impede que a página de fundo role enquanto uma janela está aberta.
+ * Usa body "position: fixed" (o único jeito que funciona no Safari do iPhone)
+ * e um contador, para janelas abertas uma sobre a outra (ex.: confirmação sobre um modal).
+ */
+export function useTravarRolagem(ativo: boolean) {
+  useEffect(() => {
+    if (!ativo) return;
+    if (travas++ === 0) {
+      posicaoSalva = window.scrollY;
+      const b = document.body.style;
+      const larguraBarra = window.innerWidth - document.documentElement.clientWidth;
+      b.position = "fixed";
+      b.top = `-${posicaoSalva}px`;
+      b.left = "0";
+      b.right = "0";
+      b.width = "100%";
+      b.overflow = "hidden";
+      if (larguraBarra > 0) b.paddingRight = `${larguraBarra}px`; // evita a página "pular" no computador
+      document.documentElement.style.overscrollBehavior = "none";
+    }
+    return () => {
+      if (--travas === 0) {
+        const b = document.body.style;
+        b.position = b.top = b.left = b.right = b.width = b.overflow = b.paddingRight = "";
+        document.documentElement.style.overscrollBehavior = "";
+        window.scrollTo(0, posicaoSalva);
+      }
+    };
+  }, [ativo]);
+}
+
+// ---------------------------------------------------------------------
 // Janela modal (folha inferior no celular, centralizada no computador)
 // ---------------------------------------------------------------------
 export function Modal({ aberto, titulo, onFechar, children }: { aberto: boolean; titulo: string; onFechar: () => void; children: ReactNode }) {
+  useTravarRolagem(aberto);
+  const fecharRef = useRef(onFechar);
+  useEffect(() => {
+    fecharRef.current = onFechar;
+  }, [onFechar]);
   useEffect(() => {
     if (!aberto) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onFechar();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && fecharRef.current();
     document.addEventListener("keydown", esc);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", esc);
-      document.body.style.overflow = "";
-    };
-  }, [aberto, onFechar]);
+    return () => document.removeEventListener("keydown", esc);
+  }, [aberto]);
   if (!aberto) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-mata-950/50 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onFechar()}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-none bg-mata-950/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onFechar()}
+    >
       <div role="dialog" aria-modal="true" aria-label={titulo} className="animar-folha flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-white shadow-2xl sm:max-w-xl sm:rounded-3xl">
         <div className="flex items-center justify-between gap-3 border-b border-mata-100 px-5 py-4">
           <h2 className="text-lg font-bold text-mata-900">{titulo}</h2>
@@ -113,7 +155,7 @@ export function Modal({ aberto, titulo, onFechar, children }: { aberto: boolean;
             ✕
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+        <div className="overflow-y-auto overscroll-contain px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
       </div>
     </div>
   );
@@ -150,6 +192,8 @@ export function UIProvider({ children }: { children: ReactNode }) {
     return new Promise<boolean>((r) => (resolver.current = r));
   }, []);
 
+  useTravarRolagem(!!pergunta);
+
   const responder = (v: boolean) => {
     resolver.current?.(v);
     setPergunta(null);
@@ -164,7 +208,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {pergunta && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-mata-950/50 p-4">
+        <div className="fixed inset-0 z-[60] grid place-items-center overscroll-none bg-mata-950/50 p-4">
           <div role="alertdialog" aria-modal="true" className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
             <p className="text-[15px] leading-relaxed text-mata-950">{pergunta.texto}</p>
             <div className="mt-6 grid grid-cols-2 gap-2">

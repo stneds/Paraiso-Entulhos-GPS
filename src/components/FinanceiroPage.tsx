@@ -24,6 +24,7 @@ import {
   type ResumoFinanceiro,
 } from "@/lib/utils";
 import { Cabecalho, Kpi, Modal, Tag, Vazio, btn, campo, useUI } from "./ui";
+import { CampoBusca, useSugestoesBusca, type Opcao } from "./Combobox";
 
 type Aba = "pendentes" | "inadimplentes" | "recebidos" | "planilha";
 
@@ -37,6 +38,7 @@ interface Linha {
 
 export function FinanceiroPage({ filtroInicial }: { filtroInicial: string }) {
   const { locacoes, recebimentos, clientesPorId, caixas, pendentes } = useStore();
+  const sugestoes = useSugestoesBusca();
   const [aba, setAba] = useState<Aba>(["inadimplentes", "recebidos", "planilha"].includes(filtroInicial) ? (filtroInicial as Aba) : "pendentes");
   const [busca, setBusca] = useState("");
   const [pagar, setPagar] = useState<Linha | null>(null);
@@ -128,7 +130,7 @@ export function FinanceiroPage({ filtroInicial }: { filtroInicial: string }) {
 
       {(aba === "pendentes" || aba === "inadimplentes") && (
         <>
-          <input className={`${campo} mb-3`} type="search" placeholder="Buscar cliente ou caixa" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar" />
+          <CampoBusca className="mb-3" valor={busca} onChange={setBusca} sugestoes={sugestoes} placeholder="Buscar cliente ou caixa" />
           <ListaCobrancas linhas={filtrar(aba === "pendentes" ? pend : inad)} inadimplente={aba === "inadimplentes"} onPagar={setPagar} />
         </>
       )}
@@ -370,12 +372,13 @@ function PlanilhaAntiga() {
   const [form, setForm] = useState<Pagamento | null>(null);
   const [busca, setBusca] = useState("");
   const lista = pagamentos.filter((p) => normalizar(p.cliente + " " + (p.obs || "")).includes(normalizar(busca)));
+  const sugestoes = useMemo<Opcao[]>(() => [...new Set(pagamentos.map((p) => p.cliente))].map((nome) => ({ valor: nome, rotulo: nome })), [pagamentos]);
   return (
     <>
       <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
         Registros da planilha anterior, por cliente. Novos pagamentos são lançados nas locações (abas Pendentes e Inadimplentes).
       </p>
-      <input className={`${campo} mb-3`} type="search" placeholder="Buscar cliente" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
+      <CampoBusca className="mb-3" valor={busca} onChange={setBusca} sugestoes={sugestoes} placeholder="Buscar cliente" rotuloAcessivel="Buscar cliente" />
       {lista.length === 0 ? (
         <Vazio>Nenhum registro.</Vazio>
       ) : (

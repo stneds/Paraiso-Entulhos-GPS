@@ -16,6 +16,7 @@ import {
   validarTelefone,
 } from "@/lib/utils";
 import { Cabecalho, Modal, Vazio, btn, campo, useUI } from "./ui";
+import { CampoBusca, useSugestoesBusca } from "./Combobox";
 
 interface Resumo {
   naRua: number;
@@ -25,6 +26,7 @@ interface Resumo {
 /** Cadastro de clientes: é daqui que as locações escolhem o cliente. */
 export function ClientesPage() {
   const { clientes, locacoes, recebimentos, perfil, excluirCliente } = useStore();
+  const sugestoes = useSugestoesBusca({ caixas: false });
   const { aviso, confirmar } = useUI();
   const [busca, setBusca] = useState("");
   const [form, setForm] = useState<{ cliente?: Cliente } | null>(null);
@@ -74,7 +76,7 @@ export function ClientesPage() {
         </button>
       </Cabecalho>
 
-      <input className={`${campo} mb-3`} type="search" placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar cliente" />
+      <CampoBusca className="mb-3" valor={busca} onChange={setBusca} sugestoes={sugestoes} placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail" rotuloAcessivel="Buscar cliente" />
 
       {lista.length === 0 ? (
         <Vazio>{clientes.length ? "Nenhum cliente encontrado." : "Nenhum cliente cadastrado ainda."}</Vazio>
