@@ -2,40 +2,42 @@
 
 import { useMemo } from "react";
 import { useStore } from "@/lib/store";
-import { alerta, dinheiro, formatarData, hoje, isNum, saldo, situacaoFinanceira, soma } from "@/lib/utils";
+import { alerta, dinheiro, financeiroLocacao, formatarData, hoje } from "@/lib/utils";
 import { Cabecalho, Kpi, Painel, btn } from "./ui";
 import type { Navegar } from "./App";
 
 export function Dashboard({ ir }: { ir: Navegar }) {
-  const { caixas, pagamentos } = useStore();
+  const { caixas, locacoes, recebimentos, clientes } = useStore();
 
   const c = useMemo(() => {
     const por = (s: string) => caixas.filter((x) => x.situacao === s).length;
     const alertas = caixas.map(alerta);
+    const fin = locacoes.map((l) => ({ l, f: financeiroLocacao(l, recebimentos) }));
+    const pend = fin.filter((x) => x.l.status === "ativa" && (x.f.saldo ?? 0) > 0);
+    const inad = fin.filter((x) => x.l.status === "encerrada" && (x.f.saldo ?? 0) > 0);
     return {
       total: caixas.length,
       locadas: por("LOCADO"),
       recolher: por("RECOLHER"),
       disponiveis: por("DISPONÍVEL"),
-      recolhidas: por("RECOLHIDA"),
       pendencias: por("PENDÊNCIA"),
       vencidas: alertas.filter((a) => a === "VENCIDO").length,
       venceHoje: alertas.filter((a) => a === "VENCE HOJE").length,
       semPrazo: alertas.filter((a) => a === "SEM PRAZO").length,
-      aReceber: soma(pagamentos, (p) => p.devido),
-      recebido: soma(pagamentos, (p) => p.pago),
-      saldo: soma(pagamentos, saldo),
-      semValor: pagamentos.filter((p) => !isNum(p.devido)).length,
-      parciais: pagamentos.filter((p) => situacaoFinanceira(p) === "PARCIAL").length,
-      locacoesInformadas: soma(pagamentos, (p) => p.quantidade),
+      aReceber: pend.reduce((a, x) => a + (x.f.saldo ?? 0), 0),
+      nPend: pend.length,
+      inadimplencia: inad.reduce((a, x) => a + (x.f.saldo ?? 0), 0),
+      nInad: inad.length,
+      clientesInad: new Set(inad.map((x) => x.l.cliente_id ?? x.l.cliente)).size,
+      semValor: fin.filter((x) => x.l.status === "ativa" && x.f.valor == null).length,
+      parciais: fin.filter((x) => x.f.situacao === "PARCIAL").length,
     };
-  }, [caixas, pagamentos]);
+  }, [caixas, locacoes, recebimentos]);
 
   const segmentos = [
     { rotulo: "Locadas", n: c.locadas, cor: "#397eac" },
     { rotulo: "Para recolher", n: c.recolher, cor: "#c96652" },
     { rotulo: "Disponíveis", n: c.disponiveis, cor: "#32966c" },
-    { rotulo: "Recolhidas", n: c.recolhidas, cor: "#83b69c" },
     { rotulo: "Pendências / outros", n: c.pendencias, cor: "#d7a23d" },
   ];
 
@@ -98,15 +100,14 @@ export function Dashboard({ ir }: { ir: Navegar }) {
 
         <Painel titulo="Controle financeiro">
           <ul className="divide-y divide-stone-100 text-sm">
-            <Linha rotulo="Clientes cadastrados" valor={pagamentos.length} />
-            <Linha rotulo="Locações informadas" valor={c.locacoesInformadas} />
-            <Linha rotulo="Total a receber lançado" valor={dinheiro(c.aReceber)} />
-            <Linha rotulo="Total recebido lançado" valor={dinheiro(c.recebido)} />
-            <Linha rotulo="Saldo pendente lançado" valor={dinheiro(c.saldo)} destaque />
-            <Linha rotulo="Clientes sem valor informado" valor={c.semValor} />
+            <Linha rotulo="Clientes cadastrados" valor={clientes.length} />
+            <Linha rotulo={`A receber de caixas na rua (${c.nPend})`} valor={dinheiro(c.aReceber)} />
+            <Linha rotulo={`Inadimplência: recolhidas sem pagamento (${c.nInad})`} valor={dinheiro(c.inadimplencia)} destaque />
+            <Linha rotulo="Clientes inadimplentes" valor={c.clientesInad} />
             <Linha rotulo="Pagamentos parciais" valor={c.parciais} />
+            <Linha rotulo="Locações na rua sem valor informado" valor={c.semValor} />
           </ul>
-          {c.semValor > 0 && <p className="mt-2 text-xs text-stone-500">Valores em branco não entram nos totais — zero não significa quitação.</p>}
+          {c.semValor > 0 && <p className="mt-2 text-xs text-stone-500">Locações sem valor não entram nos totais. Informe o valor ao editar a locação ou no Financeiro.</p>}
           <button className={`${btn.secundario} mt-3 w-full sm:w-auto`} onClick={() => ir("financeiro")}>
             Abrir financeiro
           </button>

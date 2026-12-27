@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 // ---------------------------------------------------------------------
 // Etiquetas de situação
 // ---------------------------------------------------------------------
-const VERMELHO = ["VENCIDO", "PENDENTE", "RECOLHER"];
+const VERMELHO = ["VENCIDO", "PENDENTE", "RECOLHER", "INADIMPLENTE"];
 const AMARELO = ["PENDÊNCIA", "PARCIAL", "SEM PRAZO", "VENCE HOJE", "A INFORMAR"];
 const VERDE = ["PAGO", "DISPONÍVEL", "RECOLHIDA", "NO PRAZO", "SEM COBRANÇA"];
 

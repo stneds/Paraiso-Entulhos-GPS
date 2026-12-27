@@ -4,9 +4,9 @@ import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
 import { SITUACOES } from "@/lib/types";
-import { alerta, csvCaixas, diasAtePrazo, formatarData, formatarDataHora, linkMapa, normalizar } from "@/lib/utils";
+import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, normalizar } from "@/lib/utils";
 import { Cabecalho, Tag, Vazio, btn, campo, useUI } from "./ui";
-import { CaixaForm, type ModoForm } from "./CaixaForm";
+import { JanelaCaixa, type AberturaCaixa } from "./CaixaForm";
 
 const FILTROS_CAIXAS = ["TODOS", ...SITUACOES, "VENCIDO", "VENCE HOJE", "SEM PRAZO", "NO PRAZO"];
 const FILTROS_RECOLHER = ["TODOS", "RECOLHER", "VENCIDO", "VENCE HOJE", "SEM PRAZO"];
@@ -16,7 +16,7 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
   const { aviso, confirmar } = useUI();
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState(filtroInicial);
-  const [form, setForm] = useState<{ modo: ModoForm; caixa?: Caixa } | null>(null);
+  const [janela, setJanela] = useState<AberturaCaixa | null>(null);
 
   const lista = useMemo(() => {
     const termo = normalizar(busca);
@@ -31,10 +31,10 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
   }, [caixas, busca, filtro, modo]);
 
   async function confirmarRecolhimento(c: Caixa) {
-    if (!(await confirmar(`Confirma que a ${c.codigo} já foi retirada de ${c.endereco || "endereço não informado"}?`, { confirmar: "Recolhida" }))) return;
+    if (!(await confirmar(`Confirma que a ${c.codigo} já foi retirada de ${c.endereco || "endereço não informado"}? Ela volta como DISPONÍVEL.`, { confirmar: "Recolhida" }))) return;
     try {
       await recolher(c.id);
-      aviso(navigator.onLine ? "Recolhimento registrado." : "Recolhimento salvo no celular; será enviado ao voltar a internet.");
+      aviso(navigator.onLine ? `${c.codigo} recolhida e disponível.` : "Recolhimento salvo no celular; será enviado ao voltar a internet.");
     } catch (e) {
       aviso((e as Error).message);
     }
@@ -46,11 +46,8 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
         titulo={modo === "recolher" ? "Recolhimentos" : "Controle de caixas"}
         descricao={modo === "recolher" ? "Retiradas solicitadas e locações que precisam de atenção, por prazo." : "Cadastre, localize e atualize suas caixas de entulho."}
       >
-        <button className={`${btn.secundario} hidden sm:inline-flex`} onClick={() => csvCaixas(lista)}>
-          Exportar CSV
-        </button>
         {modo === "caixas" && (
-          <button className={`${btn.primario} hidden sm:inline-flex`} onClick={() => setForm({ modo: "novo" })}>
+          <button className={`${btn.primario} hidden sm:inline-flex`} onClick={() => setJanela({ tipo: "nova" })}>
             + Nova caixa
           </button>
         )}
@@ -81,8 +78,8 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
             <CartaoCaixa
               key={c.id}
               caixa={c}
-              onEditar={() => setForm({ modo: "editar", caixa: c })}
-              onNovaLocacao={() => setForm({ modo: "nova-locacao", caixa: c })}
+              onEditar={() => setJanela({ tipo: "editar", caixa: c })}
+              onNovaLocacao={() => setJanela({ tipo: "locacao", caixa: c })}
               onRecolher={() => confirmarRecolhimento(c)}
             />
           ))}
@@ -91,7 +88,7 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
 
       {modo === "caixas" && (
         <button
-          onClick={() => setForm({ modo: "novo" })}
+          onClick={() => setJanela({ tipo: "nova" })}
           aria-label="Nova caixa"
           className="nao-imprimir fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-30 grid size-14 place-items-center rounded-2xl bg-mata-700 text-3xl text-white shadow-xl active:scale-95 sm:hidden"
         >
@@ -99,15 +96,17 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
         </button>
       )}
 
-      {form && <CaixaForm modo={form.modo} caixa={form.caixa} onFechar={() => setForm(null)} />}
+      {janela && <JanelaCaixa abertura={janela} onFechar={() => setJanela(null)} />}
     </>
   );
 }
 
 function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: { caixa: Caixa; onEditar: () => void; onNovaLocacao: () => void; onRecolher: () => void }) {
+  const { recebimentos } = useStore();
   const a = alerta(c);
   const d = diasAtePrazo(c);
-  const ativa = ["LOCADO", "RECOLHER"].includes(c.situacao);
+  const rua = naRua(c);
+  const fin = c.locacao ? financeiroLocacao(c.locacao, recebimentos) : null;
   const temGps = c.gps_lat != null && c.gps_lng != null;
   const mapa = temGps ? linkMapa(c.gps_lat!, c.gps_lng!) : c.endereco ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(c.endereco) : null;
 
@@ -121,54 +120,66 @@ function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: { caixa:
             {a !== c.situacao && <Tag valor={a} />}
           </div>
         </div>
-        {ativa && d !== null && (
+        {rua && d !== null && (
           <div className={`text-right text-xs font-semibold ${d < 0 ? "text-red-700" : d === 0 ? "text-amber-700" : "text-stone-500"}`}>
             {d < 0 ? `${Math.abs(d)} d de atraso` : d === 0 ? "vence hoje" : `faltam ${d} d`}
           </div>
         )}
       </div>
 
-      <div className="mt-3 space-y-0.5 text-sm">
-        <div className="font-semibold text-mata-950">{c.cliente || <span className="text-stone-400">Cliente não informado</span>}</div>
-        <div className="text-stone-600">{c.endereco || <span className="text-stone-400">Sem endereço</span>}</div>
-      </div>
+      {rua ? (
+        <>
+          <div className="mt-3 space-y-0.5 text-sm">
+            <div className="font-semibold text-mata-950">{c.cliente || <span className="text-stone-400">Cliente não informado</span>}</div>
+            <div className="text-stone-600">{c.endereco || <span className="text-stone-400">Sem endereço</span>}</div>
+          </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-stone-50 p-2.5 text-xs">
-        <div>
-          <div className="text-stone-500">Entrega</div>
-          <div className="font-semibold">{formatarData(c.entrega)}</div>
-        </div>
-        <div>
-          <div className="text-stone-500">Prazo final</div>
-          <div className="font-semibold">{formatarData(c.prazo)}</div>
-        </div>
-      </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-stone-50 p-2.5 text-xs">
+            <div>
+              <div className="text-stone-500">Entrega</div>
+              <div className="font-semibold">{formatarData(c.entrega)}</div>
+            </div>
+            <div>
+              <div className="text-stone-500">Prazo final</div>
+              <div className="font-semibold">{formatarData(c.prazo)}</div>
+            </div>
+          </div>
 
-      {temGps && (
-        <p className="mt-2 text-xs text-stone-500">
-          📍 GPS ±{Math.round(c.gps_precisao ?? 0)} m · {formatarDataHora(c.gps_em)}
+          {fin && (
+            <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-stone-600">
+                {fin.valor == null ? "Valor não informado" : fin.saldo ? `Falta receber ${dinheiro(fin.saldo)}` : `Valor ${dinheiro(fin.valor)}`}
+              </span>
+              <Tag valor={fin.situacao} />
+            </div>
+          )}
+          {temGps && <p className="mt-1.5 text-xs text-stone-500">📍 Local de entrega marcado no mapa</p>}
+        </>
+      ) : (
+        <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          {c.situacao === "PENDÊNCIA" ? `Pendência: ${c.obs || "verifique a caixa."}` : "No pátio, pronta para locar."}
         </p>
       )}
-      {c.obs && <p className="mt-2 line-clamp-2 text-xs italic text-stone-500">{c.obs}</p>}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
         <button className={`${btn.secundario} flex-1 py-2`} onClick={onEditar}>
           Editar
         </button>
-        {mapa && (
+        {mapa && rua && (
           <a className={`${btn.secundario} flex-1 py-2`} href={mapa} target="_blank" rel="noopener noreferrer">
             {temGps ? "📍 Mapa" : "Endereço"}
           </a>
         )}
-        {ativa && (
+        {rua ? (
           <button className={`${btn.primario} flex-1 py-2`} onClick={onRecolher}>
             Recolher
           </button>
-        )}
-        {["RECOLHIDA", "DISPONÍVEL"].includes(c.situacao) && (
-          <button className={`${btn.primario} flex-1 py-2`} onClick={onNovaLocacao}>
-            Nova locação
-          </button>
+        ) : (
+          c.situacao !== "PENDÊNCIA" && (
+            <button className={`${btn.primario} flex-1 py-2`} onClick={onNovaLocacao}>
+              Nova locação
+            </button>
+          )
         )}
       </div>
     </article>

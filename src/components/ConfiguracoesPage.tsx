@@ -5,7 +5,7 @@ import { useStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { formatarDataHora } from "@/lib/utils";
 import { Cabecalho, Modal, Painel, Vazio, btn, campo, useUI } from "./ui";
-import { TrocarSenha } from "./TrocarSenha";
+import { ClientesPage } from "./ClientesPage";
 
 type Papel = "admin" | "operador";
 
@@ -28,58 +28,23 @@ interface Credencial {
 
 const PAPEL: Record<Papel, string> = { admin: "Administrador", operador: "Operador" };
 
-export function ConfiguracoesPage() {
-  const { perfil, session, sair, recarregarPerfil } = useStore();
-  const { aviso, confirmar } = useUI();
-  const [trocarSenha, setTrocarSenha] = useState(false);
+export type SecaoConfig = "usuarios" | "clientes";
+
+export function ConfiguracoesPage({ secao }: { secao: SecaoConfig }) {
+  const { perfil, session, recarregarPerfil } = useStore();
   const admin = perfil?.papel === "admin";
 
+  if (secao === "clientes") return <ClientesPage />;
   return (
     <>
-      <Cabecalho titulo="Configurações" descricao="Sua conta e os acessos ao sistema." />
-
-      <Painel titulo="Minha conta">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar nome={perfil?.nome ?? "?"} />
-            <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-              <div className="font-semibold">{perfil?.nome}</div>
-              <div className="text-sm text-stone-500">{session?.user.email}</div>
-              <div className="mt-0.5 text-xs font-semibold text-mata-700">{perfil ? PAPEL[perfil.papel] : ""}</div>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button className={btn.secundario} onClick={() => setTrocarSenha(true)}>
-              Alterar minha senha
-            </button>
-            <button
-              className={btn.perigo}
-              onClick={async () => {
-                if (!(await confirmar("Sair desta conta neste aparelho?", { confirmar: "Sair" }))) return;
-                try {
-                  await sair();
-                } catch (e) {
-                  aviso((e as Error).message);
-                }
-              }}
-            >
-              Sair
-            </button>
-          </div>
-        </div>
-      </Painel>
-
-      <div className="mt-4">
-        {admin ? (
-          <Usuarios meuId={session?.user.id} aoAlterarMinhaConta={recarregarPerfil} />
-        ) : (
-          <Painel titulo="Usuários">
-            <p className="text-sm text-stone-600">Somente o administrador pode criar, editar ou excluir usuários.</p>
-          </Painel>
-        )}
-      </div>
-
-      {trocarSenha && <TrocarSenha onFechar={() => setTrocarSenha(false)} />}
+      <Cabecalho titulo="Usuários" descricao="Quem acessa o sistema e com qual função." />
+      {admin ? (
+        <Usuarios meuId={session?.user.id} aoAlterarMinhaConta={recarregarPerfil} />
+      ) : (
+        <Painel>
+          <p className="text-sm text-stone-600">Somente o administrador pode criar, editar ou excluir usuários.</p>
+        </Painel>
+      )}
     </>
   );
 }
@@ -119,7 +84,6 @@ function Usuarios({ meuId, aoAlterarMinhaConta }: { meuId?: string; aoAlterarMin
     <Painel>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold text-mata-900">Usuários</h2>
           <p className="text-xs text-stone-500">Administradores também gerenciam usuários e podem excluir registros.</p>
         </div>
         <button className={btn.primario} onClick={() => setForm({})}>

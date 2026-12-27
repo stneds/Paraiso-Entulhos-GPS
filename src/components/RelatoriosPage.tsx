@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useStore } from "@/lib/store";
+import { useEffect, useMemo, useState } from "react";
+import { buscarLocacoes, useStore, type LocacaoComRecebimentos } from "@/lib/store";
 import {
   agrupar,
   baixarCSV,
@@ -12,8 +12,9 @@ import {
   limitesDoMes,
   mesAnterior,
   mesAtual,
-  movimentos,
+  mesSeguinte,
   noPeriodo,
+  paraMovimento,
   nomeDoMes,
   normalizar,
   type Dimensao,
@@ -32,7 +33,7 @@ const DIMENSOES: { id: Dimensao; rotulo: string; singular: string }[] = [
 type TipoPeriodo = "mes" | "intervalo" | "tudo";
 
 export function RelatoriosPage() {
-  const { caixas, locacoes, pendentes } = useStore();
+  const { caixas, locacoes, recebimentos, clientesPorId, pendentes, ultimaAtualizacao } = useStore();
   const { aviso } = useUI();
   const [dim, setDim] = useState<Dimensao>("cliente");
   const [tipo, setTipo] = useState<TipoPeriodo>("mes");
@@ -47,7 +48,35 @@ export function RelatoriosPage() {
   const textoPeriodo =
     tipo === "mes" ? nomeDoMes(mes) : tipo === "intervalo" ? `${formatarData(de) === "—" ? "início" : formatarData(de)} a ${formatarData(ate) === "—" ? "hoje" : formatarData(ate)}` : "Todo o histórico";
 
-  const todos = useMemo(() => movimentos(caixas, locacoes), [caixas, locacoes]);
+  // Locações do período vêm do servidor; as em aberto deste aparelho (inclusive não sincronizadas) têm prioridade.
+  const [doServidor, setDoServidor] = useState<LocacaoComRecebimentos[] | null>(null);
+  const [erroBusca, setErroBusca] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  useEffect(() => {
+    if (datasInvalidas) return;
+    let vivo = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- indicador de carregamento da busca
+    setCarregando(true);
+    buscarLocacoes(periodo.de || undefined, periodo.ate || undefined)
+      .then((r) => {
+        if (!vivo) return;
+        setDoServidor(r);
+        setErroBusca("");
+      })
+      .catch((e) => vivo && setErroBusca((e as Error).message))
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+  }, [periodo.de, periodo.ate, datasInvalidas, ultimaAtualizacao]);
+
+  const todos = useMemo(() => {
+    const sit = new Map(caixas.map((c) => [c.locacao_id, c.situacao]));
+    const locais = new Set(locacoes.map((l) => l.id));
+    const lista = locacoes.map((l) => paraMovimento(l, recebimentos, clientesPorId, sit.get(l.id)));
+    for (const l of doServidor ?? []) if (!locais.has(l.id)) lista.push(paraMovimento(l, l.recebimentos, clientesPorId, sit.get(l.id)));
+    return lista.sort((a, b) => (b.entrega || "").localeCompare(a.entrega || ""));
+  }, [caixas, locacoes, recebimentos, clientesPorId, doServidor]);
   const doPeriodo = useMemo(() => (datasInvalidas ? [] : todos.filter((m) => noPeriodo(m, periodo.de, periodo.ate))), [todos, periodo.de, periodo.ate, datasInvalidas]);
   const grupos = useMemo(() => agrupar(doPeriodo, dim), [doPeriodo, dim]);
   const opcoes = useMemo(() => agrupar(todos, dim), [todos, dim]);
@@ -61,6 +90,9 @@ export function RelatoriosPage() {
     naRua: doPeriodo.filter((m) => m.situacao !== "RECOLHIDA").length,
     recolhidas: doPeriodo.filter((m) => m.situacao === "RECOLHIDA").length,
     grupos: grupos.length,
+    valor: doPeriodo.reduce((a, m) => a + (m.valor ?? 0), 0),
+    pago: doPeriodo.reduce((a, m) => a + m.pago, 0),
+    saldo: doPeriodo.reduce((a, m) => a + (m.saldo ?? 0), 0),
   };
 
   function trocarDim(nova: Dimensao) {
@@ -71,14 +103,14 @@ export function RelatoriosPage() {
 
   function exportar() {
     if (datasInvalidas) return aviso("Confira as datas.");
-    const cab = ["Caixa", "Cliente", "Endereço", "Entrega", "Prazo", "Recolhida em", "Dias com o cliente", "Situação", "Valor (R$)"];
-    const linha = (m: Movimento) => [m.caixa, m.cliente, m.endereco, m.entrega, m.prazo, m.recolhida_em?.slice(0, 10) ?? null, diasComCliente(m), m.situacao, m.valor];
+    const cab = ["Caixa", "Cliente", "Endereço", "Entrega", "Prazo", "Recolhida em", "Dias com o cliente", "Situação", "Valor (R$)", "Pago (R$)", "Em aberto (R$)", "Pagamento"];
+    const linha = (m: Movimento) => [m.caixa, m.cliente, m.endereco, m.entrega, m.prazo, m.recolhida_em ? formatarData(m.recolhida_em) : null, diasComCliente(m), m.situacao, m.valor, m.pago, m.saldo, m.financeiro];
     const linhas: unknown[][] = [[`Relatório de movimento ${d.rotulo.toLowerCase()}`, textoPeriodo, grupo ? `${d.singular}: ${grupo.nome}` : ""], []];
     if (grupo) {
       linhas.push(cab, ...grupo.movimentos.map(linha));
     } else {
-      linhas.push([d.singular, "Locações", "Na rua", "Recolhidas", "Valor lançado (R$)"]);
-      linhas.push(...grupos.map((g) => [g.nome, g.movimentos.length, g.naRua, g.recolhidas, g.valor || null]));
+      linhas.push([d.singular, "Locações", "Na rua", "Recolhidas", "Valor (R$)", "Pago (R$)", "Em aberto (R$)"]);
+      linhas.push(...grupos.map((g) => [g.nome, g.movimentos.length, g.naRua, g.recolhidas, g.valor || null, g.pago || null, g.saldo || null]));
       linhas.push([], ["Movimentos"], [d.singular, ...cab]);
       for (const g of grupos) for (const m of g.movimentos) linhas.push([g.nome, ...linha(m)]);
     }
@@ -151,10 +183,7 @@ export function RelatoriosPage() {
                   type="button"
                   className={`${btn.secundario} px-3`}
                   onClick={() => {
-                    const { ate: fim } = limitesDoMes(mes);
-                    const prox = new Date(fim + "T00:00:00Z");
-                    prox.setUTCDate(prox.getUTCDate() + 1);
-                    setMes(prox.toISOString().slice(0, 7));
+                    setMes(mesSeguinte(mes));
                   }}
                   aria-label="Próximo mês"
                 >
@@ -200,6 +229,8 @@ export function RelatoriosPage() {
           </button>
         </div>
         <p className="mt-3 text-xs text-stone-500">O período considera a data de entrega da caixa. Cada entrega conta como uma locação.</p>
+        {carregando && <p className="mt-1 text-xs text-mata-700">Buscando locações do período…</p>}
+        {erroBusca && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{erroBusca} Mostrando só as locações em aberto salvas neste aparelho.</p>}
       </Painel>
 
       {datasInvalidas ? (
@@ -221,6 +252,11 @@ export function RelatoriosPage() {
                 <Kpi rotulo="Recolhidas" valor={totais.recolhidas} tom="verde" />
                 <Kpi rotulo={dim === "cliente" ? "Clientes" : dim === "caixa" ? "Caixas usadas" : "Endereços"} valor={totais.grupos} />
               </div>
+              <div className="mt-3 grid grid-cols-3 gap-3">
+                <Kpi rotulo="Valor das locações" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.valor)}</span>} />
+                <Kpi rotulo="Recebido" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.pago)}</span>} tom="verde" />
+                <Kpi rotulo="Em aberto" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.saldo)}</span>} tom="vermelho" />
+              </div>
 
               <div className="nao-imprimir mt-4">
                 <input className={campo} type="search" placeholder={`Filtrar ${d.singular.toLowerCase()}…`} value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -240,6 +276,7 @@ export function RelatoriosPage() {
                               {g.naRua > 0 && <span className="text-red-700">{g.naRua} na rua · </span>}
                               {g.recolhidas} recolhida(s)
                               {g.valor > 0 && ` · ${dinheiro(g.valor)}`}
+                              {g.saldo > 0 && <span className="text-red-700"> · {dinheiro(g.saldo)} em aberto</span>}
                             </div>
                           </div>
                           <div className="shrink-0 text-right">
@@ -271,13 +308,16 @@ function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao }) {
         <Kpi rotulo="Na rua" valor={grupo.naRua} tom="vermelho" />
         <Kpi rotulo="Recolhidas" valor={grupo.recolhidas} tom="verde" />
       </div>
-      {grupo.valor > 0 && <p className="mt-2 text-sm">Valor lançado nas caixas: <strong>{dinheiro(grupo.valor)}</strong></p>}
+      <p className="mt-2 text-sm">
+        Valor <strong>{dinheiro(grupo.valor)}</strong> · recebido <strong className="text-emerald-700">{dinheiro(grupo.pago)}</strong> · em aberto{" "}
+        <strong className="text-red-700">{dinheiro(grupo.saldo)}</strong>
+      </p>
 
       <div className="mt-4 space-y-2">
-        {grupo.movimentos.map((m, i) => {
+        {grupo.movimentos.map((m) => {
           const dias = diasComCliente(m);
           return (
-            <div key={i} className="break-inside-avoid rounded-2xl border border-mata-100 bg-white p-3.5 shadow-sm">
+            <div key={m.id} className="break-inside-avoid rounded-2xl border border-mata-100 bg-white p-3.5 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   {/* Mostra o que NÃO é a dimensão escolhida */}
@@ -302,7 +342,13 @@ function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao }) {
                   <div className="font-semibold">{dias ?? "—"}</div>
                 </div>
               </div>
-              {m.valor != null && <div className="mt-1.5 text-xs text-stone-500">Valor: {dinheiro(m.valor)}</div>}
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-stone-600">
+                <span>
+                  {m.valor == null ? "Valor não informado" : `Valor ${dinheiro(m.valor)} · pago ${dinheiro(m.pago)}`}
+                  {m.saldo ? <strong className="text-red-700"> · falta {dinheiro(m.saldo)}</strong> : null}
+                </span>
+                <Tag valor={m.financeiro} />
+              </div>
             </div>
           );
         })}

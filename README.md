@@ -16,7 +16,11 @@ Sistema de acompanhamento de caixas de entulho (locação, recolhimento, finance
    O arquivo contém dados de clientes e está no `.gitignore`.
    Em um banco já criado, rode também, em ordem, **`supabase/002_permissoes.sql`** e
    **`supabase/003_senha_temporaria_operador.sql`**, **`004_permissoes_servidor.sql`** e
-   **`005_data_recolhimento.sql`** (o `schema.sql` atual já inclui todos).
+   **`005_data_recolhimento.sql`** (o `schema.sql` já inclui 002 a 005).
+   Depois rode **`006_clientes_locacoes_financeiro.sql`** (cadastro de clientes, locações ativas,
+   recebimentos e as operações `nova_locacao` / `recolher_caixa`; importa os dados atuais) e, só depois
+   que a nova versão do app estiver publicada, **`007_limpeza_legado.sql`** (apaga das caixas os dados
+   de locação antigos, que já estão em `locacoes`).
 4. **Primeira conta**: *Authentication → Users → Add user* (e-mail + senha, marque *Auto Confirm User*).
    O **primeiro** usuário vira administrador. Para impedir cadastro público, desative
    *Authentication → Sign In / Providers → Allow new users to sign up*.
@@ -42,17 +46,22 @@ registrado nele: `npm run build && npm start`. No celular, a instalação e o GP
 ## Telas
 
 - **Buscar** – digite o número da caixa (ex.: `59`) e veja onde ela está; um botão faz
-  **“Recolher e lançar novo cliente”** de uma vez (a locação anterior vai para o histórico com a data do recolhimento).
-- **Visão geral** – indicadores do “Painel” da planilha (situação das caixas, financeiro, alertas de prazo).
-- **Caixas** – busca, filtros por situação/alerta, cadastro e edição, **GPS da entrega**, *Nova locação*
-  (arquiva a locação anterior para os relatórios) e *Recolher*.
-- **Recolher** – fila de retiradas (RECOLHER, VENCIDO, VENCE HOJE, SEM PRAZO) ordenada por prazo, com link
-  para o mapa.
-- **Financeiro** – a receber, recebido, saldo e situação (A INFORMAR, PENDENTE, PARCIAL, PAGO, SEM COBRANÇA).
-- **Relatórios** – movimento **por cliente, por caixa e por endereço**, filtrando por mês ou por datas;
-  detalhe com entrega, recolhimento e dias com o cliente; CSV (Excel) e impressão/PDF.
+  **“Recolher e lançar novo cliente”** de uma vez (uma única transação no banco).
+- **Visão geral** – situação das caixas, a receber, inadimplência e alertas de prazo.
+- **Caixas** – *Nova caixa* pede só o nome (padronizado: `caixa10` → `caixa 10`) e nasce DISPONÍVEL.
+  *Nova locação* tem seções: identificação + situação, datas, cliente (lista com busca) + endereço,
+  **local da entrega no mapa** (OpenStreetMap: localizar endereço, tocar/arrastar o pino) e pagamento
+  (valor da caixa + pagamento recebido, se houver). *Recolher* devolve a caixa como DISPONÍVEL, sem dados anteriores.
+- **Recolher** – fila de retiradas (RECOLHER, VENCIDO, VENCE HOJE, SEM PRAZO) ordenada por prazo.
+- **Financeiro** – calculado das locações: **Pendentes** (na rua sem pagamento total), **Inadimplentes**
+  (recolhidas com saldo), **Recebidos** do mês por forma de pagamento e a **planilha antiga**.
+  *Informar pagamento* pede data, valor e forma (permite pagamento parcial).
+- **Relatórios** – movimento **por cliente, por caixa e por endereço**, por mês ou datas, com valor,
+  recebido e em aberto; CSV (Excel) e impressão/PDF.
 - **Histórico** – gerado no banco por triggers, com a conta autora.
-- **Dados** – sincronização, pendências offline, exportação CSV/JSON, conta.
+- **Dados e backup** – pendências offline e cópia de segurança completa (JSON).
+- **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
+  opcionais; editar e excluir), **Usuários** (só administrador) e **Minha conta**.
 
 ## Offline
 

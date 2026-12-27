@@ -3,15 +3,15 @@
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
-import { alerta, buscarCaixas, diasAtePrazo, formatarData, formatarDataHora, linkMapa } from "@/lib/utils";
+import { alerta, buscarCaixas, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua } from "@/lib/utils";
 import { Tag, btn, useUI } from "./ui";
-import { CaixaForm, type ModoForm } from "./CaixaForm";
+import { JanelaCaixa, type AberturaCaixa } from "./CaixaForm";
 
 /** Busca rápida: digita o número da caixa, vê onde ela está e age em um toque. */
 export function BuscarPage({ termoInicial = "" }: { termoInicial?: string }) {
   const { caixas } = useStore();
   const [termo, setTermo] = useState(termoInicial);
-  const [form, setForm] = useState<{ modo: ModoForm; caixa: Caixa } | null>(null);
+  const [janela, setJanela] = useState<AberturaCaixa | null>(null);
   const resultados = useMemo(() => buscarCaixas(caixas, termo), [caixas, termo]);
 
   return (
@@ -45,13 +45,13 @@ export function BuscarPage({ termoInicial = "" }: { termoInicial?: string }) {
           <>
             {resultados.length > 1 && <p className="text-xs text-stone-500">{resultados.length} caixas encontradas</p>}
             {resultados.slice(0, 30).map((c) => (
-              <Resultado key={c.id} caixa={c} destaque={resultados.length === 1} abrir={(modo) => setForm({ modo, caixa: c })} />
+              <Resultado key={c.id} caixa={c} destaque={resultados.length === 1} abrir={setJanela} />
             ))}
           </>
         )}
       </div>
 
-      {form && <CaixaForm modo={form.modo} caixa={form.caixa} onFechar={() => setForm(null)} />}
+      {janela && <JanelaCaixa abertura={janela} onFechar={() => setJanela(null)} />}
     </>
   );
 }
@@ -74,21 +74,22 @@ function Atalhos({ aoEscolher }: { aoEscolher: (t: string) => void }) {
   );
 }
 
-function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: boolean; abrir: (modo: ModoForm) => void }) {
-  const { recolher } = useStore();
+function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: boolean; abrir: (a: AberturaCaixa) => void }) {
+  const { recolher, recebimentos } = useStore();
   const { aviso, confirmar } = useUI();
   const a = alerta(c);
   const d = diasAtePrazo(c);
-  const naRua = ["LOCADO", "RECOLHER"].includes(c.situacao);
-  const livre = ["RECOLHIDA", "DISPONÍVEL"].includes(c.situacao);
+  const rua = naRua(c);
+  const livre = !rua && c.situacao !== "PENDÊNCIA";
+  const fin = c.locacao ? financeiroLocacao(c.locacao, recebimentos) : null;
   const temGps = c.gps_lat != null && c.gps_lng != null;
   const mapa = temGps ? linkMapa(c.gps_lat!, c.gps_lng!) : c.endereco ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(c.endereco) : null;
 
   async function soRecolher() {
-    if (!(await confirmar(`Confirma que a ${c.codigo} foi retirada de ${c.endereco || "endereço não informado"}?`, { confirmar: "Recolhida" }))) return;
+    if (!(await confirmar(`Confirma que a ${c.codigo} foi retirada de ${c.endereco || "endereço não informado"}? Ela volta como DISPONÍVEL.`, { confirmar: "Recolhida" }))) return;
     try {
       await recolher(c.id);
-      aviso(`${c.codigo} recolhida.`);
+      aviso(`${c.codigo} recolhida e disponível.`);
     } catch (e) {
       aviso((e as Error).message);
     }
@@ -104,30 +105,32 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
             {a !== c.situacao && <Tag valor={a} />}
           </div>
         </div>
-        {naRua && d !== null && (
+        {rua && d !== null && (
           <div className={`rounded-xl px-2.5 py-1.5 text-right text-xs font-bold ${d < 0 ? "bg-red-50 text-red-700" : d === 0 ? "bg-amber-50 text-amber-700" : "bg-stone-50 text-stone-600"}`}>
             {d < 0 ? `${Math.abs(d)} dias de atraso` : d === 0 ? "vence hoje" : `faltam ${d} dias`}
           </div>
         )}
       </div>
 
-      {naRua ? (
+      {rua ? (
         <div className="mt-4 rounded-2xl bg-mata-50 p-4">
           <div className="text-xs font-semibold uppercase tracking-wide text-mata-700">Onde está</div>
           <div className={`mt-1 font-bold text-mata-950 ${destaque ? "text-lg" : ""}`}>{c.endereco || "Endereço não informado"}</div>
           <div className="text-sm text-stone-700">{c.cliente || "Cliente não informado"}</div>
           <div className="mt-2 text-xs text-stone-500">
             Entregue em {formatarData(c.entrega)} · prazo {formatarData(c.prazo)}
-            {temGps && ` · GPS ±${Math.round(c.gps_precisao ?? 0)} m`}
+            {temGps && " · local marcado no mapa"}
           </div>
+          {fin && (
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-mata-100 pt-2 text-xs">
+              <span>{fin.valor == null ? "Valor não informado" : fin.saldo ? `Falta receber ${dinheiro(fin.saldo)}` : `Valor ${dinheiro(fin.valor)}`}</span>
+              <Tag valor={fin.situacao} />
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-4 rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900">
-          {c.situacao === "RECOLHIDA" ? (
-            <>
-              Caixa recolhida{c.recolhida_em ? ` em ${formatarDataHora(c.recolhida_em)}` : ""}. Pronta para uma nova locação.
-            </>
-          ) : c.situacao === "DISPONÍVEL" ? (
+          {c.situacao !== "PENDÊNCIA" ? (
             "Caixa disponível no pátio. Pronta para uma nova locação."
           ) : (
             <>Registro com pendência: {c.obs || "verifique os dados da caixa."}</>
@@ -136,28 +139,28 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
       )}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
-        {naRua && (
-          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir("nova-locacao")}>
+        {rua && (
+          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir({ tipo: "locacao", caixa: c })}>
             ⟲ Recolher e lançar novo cliente
           </button>
         )}
         {livre && (
-          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir("nova-locacao")}>
+          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir({ tipo: "locacao", caixa: c })}>
             + Nova locação
           </button>
         )}
-        {naRua && (
+        {rua && (
           <button className={btn.secundario} onClick={soRecolher}>
             Só recolher
           </button>
         )}
-        {mapa && naRua && (
+        {mapa && rua && (
           <a className={btn.secundario} href={mapa} target="_blank" rel="noopener noreferrer">
             📍 Mapa
           </a>
         )}
-        <button className={`${btn.secundario} col-span-2`} onClick={() => abrir("editar")}>
-          Editar dados
+        <button className={`${btn.secundario} col-span-2`} onClick={() => abrir({ tipo: "editar", caixa: c })}>
+          {rua ? "Editar locação" : "Editar caixa"}
         </button>
       </div>
     </article>
