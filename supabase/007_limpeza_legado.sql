@@ -2,13 +2,21 @@
 -- 007 · Limpeza dos campos antigos das caixas
 --
 -- Rode SOMENTE depois que a nova versão do app estiver publicada.
--- 1. Sincroniza o que a versão anterior gravou depois da 006.
+-- 1. (Removido) A sincronização com a versão anterior (importar_legado) não roda mais aqui:
+--    com o app novo em uso, ela sobrescreveria edições recentes das locações (ex.: local
+--    marcado no mapa) com os dados antigos da caixa.
 -- 2. Caixa "RECOLHIDA" passa a ser "DISPONÍVEL".
 -- 3. Apaga da caixa os dados de locação (eles já estão na tabela locacoes),
 --    para que uma caixa disponível não carregue nenhuma informação anterior.
 -- =====================================================================
 
-select public.importar_legado();
+-- Segurança: não limpa nada se ainda houver caixa na rua sem locação (dados que só existem na caixa).
+do $$
+begin
+  if exists (select 1 from public.caixas where situacao in ('LOCADO', 'RECOLHER') and locacao_id is null) then
+    raise exception 'Há caixas na rua sem locação: rode importar_legado() antes desta limpeza.';
+  end if;
+end $$;
 
 -- Caixas com pendência: preserva a anotação junto com o que estava escrito nelas.
 update public.caixas
