@@ -30,7 +30,7 @@ Sistema de acompanhamento de caixas de entulho (locação, recolhimento, finance
    informa nome, e-mail e função (Administrador ou Operador) e o sistema gera uma **senha temporária**
    para enviar à pessoa (copiar / WhatsApp). No primeiro login ela é obrigada a criar a própria senha
    (mínimo de 8 caracteres, com maiúscula e minúscula); até lá o banco bloqueia o acesso aos dados.
-   Essa chave fica só no servidor (rotas `/api/usuarios`); nunca a coloque com prefixo `NEXT_PUBLIC_`.
+   Essa chave fica só no servidor (rotas `/api/users` e `/api/account`); nunca a coloque com prefixo `NEXT_PUBLIC_`.
 
 ## Rodar
 
@@ -42,6 +42,48 @@ npm run dev        # http://localhost:3000
 Para testar a instalação como app (PWA/offline), use o build de produção — o service worker só é
 registrado nele: `npm run build && npm start`. No celular, a instalação e o GPS exigem **HTTPS**
 (ex.: deploy na Vercel).
+
+## Estrutura do projeto
+
+```
+src/
+├─ app/                     Rotas do Next.js: página única (page.tsx) e API do servidor
+│  └─ api/                  users/ (gestão de usuários) e account/password (senha da própria conta)
+├─ layout/                  Casca do app
+│  ├─ App.tsx               Provedores, carregamento, login x sistema
+│  ├─ Sistema.tsx           Menu lateral, barra do celular e troca de telas
+│  ├─ Menu.tsx              Grupos suspensos, abas de Caixas, menu "Mais"
+│  ├─ StatusSync.tsx        Indicador online/offline/pendências
+│  └─ navegacao.ts          Páginas e itens de menu
+├─ components/              Componentes compartilhados por todo o sistema
+│  ├─ ui/                   Tag, Kpi, Painel/Cabeçalho/Vazio, Modal, avisos/confirmação,
+│  │                        estilos de botão e campo, trava de rolagem (importe de "@/components/ui")
+│  ├─ forms/                Combobox/CampoBusca (autocomplete), ClienteSelect, CampoSenha
+│  ├─ map/                  MapaSeletor (escolher local no mapa)
+│  └─ brand/                Logo
+├─ modules/                 Uma pasta por seção da tela
+│  ├─ auth/                 Login e definição de senha no 1º acesso
+│  ├─ home/                 Visão geral
+│  ├─ search/               Busca rápida
+│  ├─ boxes/                Caixas: control/ (lista e Recolher), map/ (mapa de caixas),
+│  │                        forms/ (caixa e locação), components/ (cartão, recolhimento)
+│  ├─ finance/              Pendentes, inadimplentes, recebidos, planilha antiga, informar pagamento
+│  ├─ reports/              Página, lista de locações, detalhe, ordenação e janela do PDF
+│  ├─ history/              Histórico de alterações
+│  ├─ data/                 Pendências offline e cópia de segurança
+│  └─ settings/             clients/ (clientes) e users/ (usuários)
+└─ lib/                     Dados e regras (sem tela)
+   ├─ store.tsx             Estado, cache offline, fila de envio, tempo real, login diário
+   ├─ types.ts              Tipos do domínio
+   ├─ utils/                Funções por assunto: datas, texto, caixas, financeiro, contato,
+   │                        relatorio, arquivos (importe de "@/lib/utils")
+   ├─ pdf.ts                Geração e compartilhamento de PDF
+   ├─ supabase.ts, api.ts, senha.ts
+   └─ server/               Código só do servidor (chave secreta do Supabase)
+```
+
+Convenções: dentro da mesma pasta, importe com `./arquivo`; entre pastas, use o alias `@/…`.
+Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
 
 ## Telas
 
@@ -69,6 +111,13 @@ registrado nele: `npm run build && npm start`. No celular, a instalação e o GP
 - **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
   opcionais; editar e excluir) e **Usuários** (só administrador). Senhas só são alteradas pelo
   administrador: gera senha temporária para outra pessoa (que cria a própria no 1º acesso) ou define a sua.
+
+## Login diário
+
+A sessão vale até as **23:59** (hora do aparelho) do dia do login. Nesse horário — ou ao reabrir o app
+depois dele — o app sai da conta só naquele aparelho, apaga os dados locais e pede o login de novo.
+Alterações offline pendentes são enviadas antes, se houver internet; senão ficam guardadas para o
+próximo login.
 
 ## Offline
 

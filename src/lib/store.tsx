@@ -2,26 +2,35 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "./supabase";
-import type {
-  Caixa,
-  CaixaRow,
-  Cliente,
-  FormaPagamento,
-  Historico,
-  Locacao,
-  NovaLocacaoArgs,
-  Operacao,
-  Pagamento,
-  Perfil,
-  Recebimento,
-  Situacao,
-  Tabela,
-} from "./types";
-import { uid } from "./utils";
+import { supabase } from "@/lib/supabase";
+import type { Caixa, CaixaRow, Cliente, FormaPagamento, Historico, Locacao, NovaLocacaoArgs, Operacao, Pagamento, Perfil, Recebimento, Situacao, Tabela } from "@/lib/types";
+import { uid } from "@/lib/utils";
 
 const CACHE_KEY = "paraiso-cache-v2";
 const FILA_KEY = "paraiso-fila-v1";
+const LOGIN_KEY = "paraiso-login-em";
+export const SESSAO_EXPIRADA_KEY = "paraiso-sessao-expirada";
+
+/**
+ * Login diário: a sessão vale até as 23:59 (hora do aparelho) do dia em que a pessoa entrou.
+ * Retorna o último 23:59 já passado.
+ */
+export function ultimoCorte(agora = new Date()): Date {
+  const corte = new Date(agora);
+  corte.setHours(23, 59, 0, 0);
+  if (agora < corte) corte.setDate(corte.getDate() - 1);
+  return corte;
+}
+
+/** O login deste aparelho é anterior ao último 23:59? (Sem registro: começa a contar agora.) */
+function sessaoVencida(): boolean {
+  const em = localStorage.getItem(LOGIN_KEY);
+  if (!em) {
+    localStorage.setItem(LOGIN_KEY, new Date().toISOString());
+    return false;
+  }
+  return new Date(em) < ultimoCorte();
+}
 
 interface Dados {
   caixas: CaixaRow[];
@@ -361,6 +370,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     gravarJSON(CACHE_KEY, { ...cache, perfil: p });
   }, []);
 
+  /**
+   * Encerra a sessão do dia neste aparelho: tenta enviar o que estiver pendente, sai só deste
+   * aparelho (scope "local") e apaga os dados locais. A fila offline é mantida e vai no próximo login.
+   */
+  const expirarSessao = useCallback(async () => {
+    localStorage.setItem(SESSAO_EXPIRADA_KEY, "1");
+    localStorage.removeItem(LOGIN_KEY);
+    if (navigator.onLine && filaRef.current.length) await sincronizar().catch(() => {});
+    await supabase()
+      .auth.signOut({ scope: "local" })
+      .catch(() => {});
+    localStorage.removeItem(CACHE_KEY);
+    setServidor(VAZIO);
+    setHistorico([]);
+    setSession(null);
+    setPerfil(null);
+  }, [sincronizar]);
+
   // Inicialização: usa o cache local primeiro (abre sem internet) e depois busca o servidor.
   useEffect(() => {
     const cache = lerJSON<Partial<Dados> & { historico?: Historico[]; perfil?: Perfil; ultimaAtualizacao?: string }>(CACHE_KEY, {});
@@ -383,6 +410,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let ativo = true;
     auth.getSession().then(async ({ data }) => {
       if (!ativo) return;
+      if ((data.session || cache.perfil) && sessaoVencida()) {
+        await expirarSessao();
+        setPronto(true);
+        return;
+      }
       setSession(data.session);
       if (data.session) {
         if (cache.perfil) setPerfil(cache.perfil);
@@ -405,7 +437,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ativo = false;
       sub.subscription.unsubscribe();
     };
-  }, [carregarPerfil, setFila, sincronizar]);
+  }, [carregarPerfil, setFila, sincronizar, expirarSessao]);
+
+  // Login diário: às 23:59 (e ao voltar para o app) encerra a sessão do dia.
+  useEffect(() => {
+    if (!session && !perfil) return;
+    const checar = () => {
+      if (sessaoVencida()) expirarSessao();
+    };
+    const id = setInterval(checar, 30_000);
+    const visivel = () => document.visibilityState === "visible" && checar();
+    document.addEventListener("visibilitychange", visivel);
+    window.addEventListener("focus", checar);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", visivel);
+      window.removeEventListener("focus", checar);
+    };
+  }, [session, perfil, expirarSessao]);
 
   // Tempo real + reconexão
   useEffect(() => {
@@ -511,6 +560,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     async (email: string, senha: string) => {
       const { data, error } = await supabase().auth.signInWithPassword({ email: email.trim(), password: senha });
       if (error) throw new Error(/invalid/i.test(error.message) ? "E-mail ou senha incorretos." : error.message);
+      localStorage.setItem(LOGIN_KEY, new Date().toISOString());
+      localStorage.removeItem(SESSAO_EXPIRADA_KEY);
       setSession(data.session);
       await carregarPerfil(data.session);
       await sincronizar();
@@ -522,6 +573,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (filaRef.current.length) throw new Error("Sincronize as alterações pendentes antes de sair.");
     await supabase().auth.signOut();
     localStorage.removeItem(CACHE_KEY);
+    localStorage.removeItem(LOGIN_KEY);
     setServidor(VAZIO);
     setHistorico([]);
     setSession(null);

@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { supabase } from "@/lib/supabase";
 
 /** Chama as rotas /api do servidor com o token da sessão atual. */
 export async function api<T>(caminho: string, metodo = "GET", corpo?: unknown): Promise<T> {
