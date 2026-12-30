@@ -7,12 +7,31 @@
 --   * nova_locacao e trocar_caixa aceitam materiais; editar_locacao faz a edição numa transação só.
 --
 -- Rode ANTES de publicar a versão do app que usa materiais (a versão atual do app continua
--- funcionando com este script aplicado). Precisa da 009.
+-- funcionando com este script aplicado). Precisa da 008 e da 009.
 -- Pode ser executada mais de uma vez. Se a 006, a 008 ou a 009 for executada de novo, rode as
 -- seguintes em ordem, até esta: elas recriam funções na versão antiga.
 -- =====================================================================
 
 begin;
+
+-- ---------------------------------------------------------------------
+-- Trava: sem a 008 e a 009, para aqui e nada é alterado
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if to_regprocedure('public.cancelar_locacao(jsonb)') is null
+     or to_regprocedure('public.proteger_recebimento()') is null
+     or (select count(*) from information_schema.columns
+         where table_schema = 'public' and table_name = 'locacoes'
+           and column_name in ('cancelada_em', 'cancelada_por', 'cancelamento_motivo', 'anterior_id', 'anterior_situacao')) < 5 then
+    raise exception 'Rode antes a 008_cancelar_locacao.sql e depois a 009_troca_de_caixa.sql. Nada foi alterado.';
+  end if;
+  if to_regprocedure('public.trocar_caixa(jsonb)') is null
+     or not exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = 'locacoes' and column_name = 'tipo') then
+    raise exception 'Rode antes a 009_troca_de_caixa.sql. Nada foi alterado.';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- Cadastro de materiais

@@ -15,6 +15,20 @@
 
 begin;
 
+-- ---------------------------------------------------------------------
+-- Trava: sem a 008, para aqui e nada é alterado
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if to_regprocedure('public.cancelar_locacao(jsonb)') is null
+     or to_regprocedure('public.proteger_recebimento()') is null
+     or (select count(*) from information_schema.columns
+         where table_schema = 'public' and table_name = 'locacoes'
+           and column_name in ('cancelada_em', 'cancelada_por', 'cancelamento_motivo', 'anterior_id', 'anterior_situacao')) < 5 then
+    raise exception 'Rode antes a 008_cancelar_locacao.sql. Nada foi alterado.';
+  end if;
+end $$;
+
 alter table public.locacoes add column if not exists tipo text not null default 'locacao';
 alter table public.locacoes drop constraint if exists locacoes_tipo_check;
 alter table public.locacoes add constraint locacoes_tipo_check check (tipo in ('locacao', 'troca_mesma', 'troca_outra'));
