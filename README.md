@@ -155,5 +155,6 @@ próximo login.
 ## Offline
 
 Os dados ficam em cache no aparelho; sem internet o app abre com a última cópia e guarda as alterações
-numa fila, enviada automaticamente quando a conexão volta. Em conflito, vale a última alteração enviada.
+numa fila, enviada automaticamente quando a conexão volta. Com pendências, o indicador do topo abre a
+lista, com **Enviar agora** e **Descartar pendências** (com confirmação). Em conflito, vale a última alteração enviada.
 As telas dos outros aparelhos atualizam em tempo real (Supabase Realtime).

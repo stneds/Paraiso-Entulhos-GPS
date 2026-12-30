@@ -533,19 +533,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       while (filaRef.current.length) {
-        const [primeira, ...resto] = filaRef.current;
+        const primeira = filaRef.current[0];
+        // Tira só a que terminou: durante o envio, a fila pode ter recebido outra alteração ou sido descartada.
+        const tirar = () => setFila(filaRef.current.filter((x) => x.uid !== primeira.uid));
         try {
           await enviar(primeira);
         } catch (e) {
           if (e instanceof ErroRede) throw e;
           // Rejeitada pelo servidor: sai da fila para não travar as demais.
-          setFila(resto);
+          tirar();
           recusa = `Alteração recusada: ${(e as Error).message}`;
           recusadasRef.current.set(primeira.uid, (e as Error).message);
           aviso(recusa);
           continue;
         }
-        setFila(resto);
+        tirar();
       }
       await carregar();
       setErroSync(recusa);
@@ -831,7 +833,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const sair = useCallback(async () => {
-    if (filaRef.current.length) throw new Error("Sincronize as alterações pendentes antes de sair.");
+    if (filaRef.current.length) throw new Error("Envie ou descarte as alterações pendentes antes de sair (toque no indicador do topo).");
     await supabase().auth.signOut();
     localStorage.removeItem(CACHE_KEY);
     localStorage.removeItem(LOGIN_KEY);
