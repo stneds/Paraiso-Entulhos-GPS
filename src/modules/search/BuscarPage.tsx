@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
-import { alerta, buscarCaixas, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, podeTrocar } from "@/lib/utils";
+import { alerta, buscarCaixas, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, listaMateriais, naRua, podeTrocar } from "@/lib/utils";
 import { MenuAcoes, Tag, btn, useUI } from "@/components/ui";
 import { JanelaCaixa, type AberturaCaixa } from "@/modules/boxes/forms/CaixaForm";
 
@@ -128,6 +128,7 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
             Entregue em {formatarData(c.entrega)} · prazo {formatarData(c.prazo)}
             {temGps && " · local marcado no mapa"}
           </div>
+          {c.materiais.length > 0 && <div className="mt-1 truncate text-xs text-stone-600">Materiais: {listaMateriais(c.materiais)}</div>}
           {fin && (
             <div className="mt-2 flex items-center justify-between gap-2 border-t border-mata-100 pt-2 text-xs">
               <span>{fin.valor == null ? "Valor não informado" : fin.saldo ? `Falta receber ${dinheiro(fin.saldo)}` : `Valor ${dinheiro(fin.valor)}`}</span>

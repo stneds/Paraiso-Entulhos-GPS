@@ -6,6 +6,9 @@ import type { LocacaoComRecebimentos } from "@/lib/types";
 import {
   agrupar,
   casaTipo,
+  detalheCobranca,
+  quantidadeTexto,
+  resumoMateriais,
   ehTroca,
   ROTULO_TIPO_RELATORIO,
   TIPOS_RELATORIO,
@@ -37,6 +40,7 @@ import { CampoBusca, Combobox, type Opcao } from "@/components/forms/Combobox";
 import { gerarPdf, nomeArquivo, type RelatorioPdf } from "@/lib/pdf";
 import { Detalhe } from "./DetalheGrupo";
 import { JanelaPdf } from "./JanelaPdf";
+import { ResumoMateriais } from "./ResumoMateriais";
 import { ListaLocacoes } from "./ListaLocacoes";
 import { ORDENS, type Ordem, ordenar } from "./ordenacao";
 
@@ -51,7 +55,7 @@ type TipoPeriodo = "mes" | "intervalo" | "tudo";
 type Visao = "grupos" | "lista";
 
 export function RelatoriosPage() {
-  const { caixas, locacoes, canceladas, recebimentos, clientesPorId, pendentes, ultimaAtualizacao } = useStore();
+  const { caixas, locacoes, canceladas, recebimentos, clientesPorId, materiaisPorLocacao, pendentes, ultimaAtualizacao } = useStore();
   const { aviso } = useUI();
   const [dim, setDim] = useState<Dimensao>("cliente");
   const [tipo, setTipo] = useState<TipoPeriodo>("mes");
@@ -99,11 +103,12 @@ export function RelatoriosPage() {
   const todos = useMemo(() => {
     const sit = new Map(caixas.map((c) => [c.locacao_id, c.situacao]));
     const locais = new Set(locacoes.map((l) => l.id));
-    const lista = locacoes.map((l) => paraMovimento(l, recebimentos, clientesPorId, sit.get(l.id)));
+    const lista = locacoes.map((l) => paraMovimento(l, recebimentos, clientesPorId, materiaisPorLocacao.get(l.id) ?? [], sit.get(l.id)));
     // "canceladas": cancelamento feito neste aparelho que ainda não chegou ao servidor.
-    for (const l of doServidor ?? []) if (!locais.has(l.id) && !canceladas.has(l.id)) lista.push(paraMovimento(l, l.recebimentos, clientesPorId, sit.get(l.id)));
+    for (const l of doServidor ?? [])
+      if (!locais.has(l.id) && !canceladas.has(l.id)) lista.push(paraMovimento(l, l.recebimentos, clientesPorId, l.locacao_materiais ?? [], sit.get(l.id)));
     return lista.filter((m) => m !== null).sort((a, b) => (b.entrega || "").localeCompare(a.entrega || ""));
-  }, [caixas, locacoes, canceladas, recebimentos, clientesPorId, doServidor]);
+  }, [caixas, locacoes, canceladas, recebimentos, clientesPorId, materiaisPorLocacao, doServidor]);
   const noPeriodoTodos = useMemo(() => (datasInvalidas ? [] : todos.filter((m) => noPeriodo(m, periodo.de, periodo.ate))), [todos, periodo.de, periodo.ate, datasInvalidas]);
   const doPeriodo = useMemo(() => noPeriodoTodos.filter((m) => casaTipo(m, tipoLocacao)), [noPeriodoTodos, tipoLocacao]);
   const contagem = useMemo(() => {
@@ -152,6 +157,7 @@ export function RelatoriosPage() {
     naRua: filtrados.filter((m) => m.situacao !== "RECOLHIDA").length,
     recolhidas: filtrados.filter((m) => m.situacao === "RECOLHIDA").length,
     grupos: grupos.length,
+    valorMateriais: filtrados.reduce((a, m) => a + m.valorMateriais, 0),
     trocas: filtrados.filter(ehTroca).length,
     valorTrocas: filtrados.reduce((a, m) => a + (ehTroca(m) ? (m.valor ?? 0) : 0), 0),
     valor: filtrados.reduce((a, m) => a + (m.valor ?? 0), 0),
@@ -219,6 +225,7 @@ export function RelatoriosPage() {
           recolhidas: grupo.recolhidas,
           trocas: grupo.trocas,
           valorTrocas: grupo.valorTrocas,
+          valorMateriais: grupo.valorMateriais,
           valor: grupo.valor,
           pago: grupo.pago,
           saldo: grupo.saldo,
@@ -252,6 +259,7 @@ export function RelatoriosPage() {
             },
           ]
         : []),
+      ...(base.valorMateriais ? [{ rotulo: "Materiais", valor: dinheiro(base.valorMateriais) }] : []),
       { rotulo: "Recebido", valor: dinheiro(base.pago) },
       {
         rotulo: "Em aberto",
@@ -345,11 +353,45 @@ export function RelatoriosPage() {
         ],
       };
     }
+    // Com material no relatório: a conta de cada locação e o total de cada material.
+    const incluidos = listaPlana ?? listaGrupos.flatMap((g) => g.movimentos);
+    const porMaterial = resumoMateriais(incluidos);
+    const extras: RelatorioPdf["extras"] = porMaterial.length
+      ? [
+          {
+            titulo: "Resumo por material",
+            colunas: [
+              { titulo: "Material" },
+              { titulo: "Quantidade", alinhar: "right", largura: 40 },
+              { titulo: "Locações", alinhar: "right", largura: 24 },
+              { titulo: "Total", alinhar: "right", largura: 30 },
+            ],
+            linhas: porMaterial.map((m) => [m.nome, `${quantidadeTexto(m.quantidade)} ${m.unidade}`, String(m.locacoes), dinheiro(m.total)]),
+          },
+          {
+            titulo: "Cobrança de cada locação",
+            colunas: [
+              { titulo: "Cliente", largura: 45 },
+              { titulo: "Entrega", largura: 20, alinhar: "center" },
+              { titulo: "Caixa + materiais" },
+              { titulo: "Recebido", alinhar: "right", largura: 25 },
+              { titulo: "Em aberto", alinhar: "right", largura: 25 },
+            ],
+            linhas: incluidos.map((m) => [
+              m.cliente,
+              formatarData(m.entrega),
+              detalheCobranca(m.caixa, m.valorCaixa, m.materiais, m.valor),
+              m.pago ? dinheiro(m.pago) : "-",
+              m.saldo ? dinheiro(m.saldo) : "-",
+            ]),
+          },
+        ]
+      : undefined;
     if (!conteudo.linhas.length) return aviso("Nada para gerar com estes filtros.");
 
     setGerando(true);
     try {
-      const arquivo = await gerarPdf({ titulo, detalhes, resumo, ...conteudo });
+      const arquivo = await gerarPdf({ titulo, detalhes, resumo, ...conteudo, extras });
       const nome = nomeArquivo(
         "paraiso",
         status !== "TODOS" ? ROTULO_STATUS[status] : tipoLocacao === "TROCAS" ? "trocas" : "locacoes",
@@ -550,11 +592,17 @@ export function RelatoriosPage() {
                 <Kpi rotulo="Recebido" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.pago)}</span>} tom="verde" />
                 <Kpi rotulo="Em aberto" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.saldo)}</span>} tom="vermelho" />
               </div>
+              {totais.valorMateriais > 0 && (
+                <p className="mt-2 text-sm">
+                  Caixas <strong>{dinheiro(totais.valor - totais.valorMateriais)}</strong> · materiais <strong>{dinheiro(totais.valorMateriais)}</strong>
+                </p>
+              )}
               {totais.trocas > 0 && (
                 <p className="mt-2 text-sm">
                   Trocas <strong>{totais.trocas}</strong> · valor das trocas <strong>{dinheiro(totais.valorTrocas)}</strong>
                 </p>
               )}
+              <ResumoMateriais movimentos={filtrados} />
 
               <div className="nao-imprimir mt-4 flex flex-wrap gap-2">
                 <CampoBusca

@@ -1,4 +1,4 @@
-export type Pagina = "inicio" | "buscar" | "caixas" | "mapa" | "recolher" | "financeiro" | "relatorios" | "historico" | "dados" | "clientes" | "usuarios";
+export type Pagina = "inicio" | "buscar" | "caixas" | "mapa" | "recolher" | "financeiro" | "relatorios" | "historico" | "dados" | "clientes" | "materiais" | "backup" | "usuarios";
 
 export type Navegar = (p: Pagina, filtro?: string) => void;
 
@@ -28,7 +28,9 @@ export const GRUPO_CAIXAS: ItemGrupo[] = [
 
 export const GRUPO_CONFIG: ItemGrupo[] = [
   { id: "clientes", rotulo: "Clientes", icone: "☺" },
+  { id: "materiais", rotulo: "Materiais", icone: "◈" },
   { id: "usuarios", rotulo: "Usuários", icone: "⚿", soAdmin: true },
+  { id: "backup", rotulo: "Backup", icone: "⇩", soAdmin: true },
 ];
 
 export const PAGINAS_CAIXAS = GRUPO_CAIXAS.map((c) => c.id);

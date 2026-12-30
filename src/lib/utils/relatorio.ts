@@ -1,8 +1,9 @@
 // Relatórios: movimento das caixas, agrupamentos e status.
-import type { Cliente, Locacao, Recebimento, SituacaoFinanceira, TipoLocacao } from "@/lib/types";
+import type { Cliente, Locacao, MaterialLocacao, Recebimento, SituacaoFinanceira, TipoLocacao } from "@/lib/types";
 import { chaveCliente, isNum, normalizar } from "./texto";
 import { dataLocal, hoje } from "./datas";
 import { ehTroca } from "./caixas";
+import { valorDaCaixa } from "./materiais";
 import { financeiroLocacao, nomeCliente } from "./financeiro";
 
 /** Uma locação (entrega → recolhimento) de uma caixa, com o financeiro dela. */
@@ -17,7 +18,11 @@ export interface Movimento {
   recolhida_em: string | null;
   situacao: string;
   tipo: TipoLocacao;
+  /** Total: caixa + materiais. */
   valor: number | null;
+  valorCaixa: number | null;
+  valorMateriais: number;
+  materiais: MaterialLocacao[];
   pago: number;
   saldo: number | null;
   financeiro: SituacaoFinanceira;
@@ -34,6 +39,8 @@ export interface GrupoMovimento {
   /** Quantas das locações são trocas e quanto elas somam (já incluído em `valor`). */
   trocas: number;
   valorTrocas: number;
+  /** Parte de `valor` que é de materiais. */
+  valorMateriais: number;
   valor: number;
   pago: number;
   saldo: number;
@@ -42,7 +49,7 @@ export interface GrupoMovimento {
 export const chaveCaixa = (s: string) => normalizar(s).replace(/\s+/g, " ").trim();
 
 /** Locação cancelada (lançada por engano) nunca existiu na rua: não vira movimento (null). */
-export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes: Map<string, Cliente>, situacaoCaixa?: string): Movimento | null {
+export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes: Map<string, Cliente>, materiais: MaterialLocacao[], situacaoCaixa?: string): Movimento | null {
   if (l.status === "cancelada") return null;
   const f = financeiroLocacao(l, recebimentos);
   return {
@@ -57,6 +64,9 @@ export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes:
     situacao: l.status === "ativa" ? (situacaoCaixa ?? "LOCADO") : "RECOLHIDA",
     tipo: l.tipo ?? "locacao",
     valor: f.valor,
+    valorCaixa: valorDaCaixa(l),
+    valorMateriais: l.valor_materiais ?? 0,
+    materiais,
     pago: f.pago,
     saldo: f.saldo,
     financeiro: f.situacao,
@@ -85,6 +95,7 @@ export function agrupar(lista: Movimento[], dim: Dimensao): GrupoMovimento[] {
         recolhidas: 0,
         trocas: 0,
         valorTrocas: 0,
+        valorMateriais: 0,
         valor: 0,
         pago: 0,
         saldo: 0,
@@ -94,6 +105,7 @@ export function agrupar(lista: Movimento[], dim: Dimensao): GrupoMovimento[] {
     if (m.situacao === "RECOLHIDA") g.recolhidas++;
     else g.naRua++;
     if (isNum(m.valor)) g.valor += m.valor;
+    g.valorMateriais += m.valorMateriais;
     if (ehTroca(m)) {
       g.trocas++;
       g.valorTrocas += m.valor ?? 0;
@@ -104,6 +116,30 @@ export function agrupar(lista: Movimento[], dim: Dimensao): GrupoMovimento[] {
   return [...grupos.values()].sort((a, b) =>
     dim === "caixa" ? a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }) : b.movimentos.length - a.movimentos.length || a.nome.localeCompare(b.nome, "pt-BR"),
   );
+}
+
+export interface TotalMaterial {
+  chave: string;
+  nome: string;
+  unidade: string;
+  quantidade: number;
+  locacoes: number;
+  total: number;
+}
+
+/** Quantidade e valor de cada material (separado por unidade, se ela mudou no cadastro). */
+export function resumoMateriais(lista: Movimento[]): TotalMaterial[] {
+  const m = new Map<string, TotalMaterial>();
+  for (const mov of lista)
+    for (const x of mov.materiais) {
+      const chave = `${x.material_id}|${x.unidade}`;
+      const t = m.get(chave) ?? { chave, nome: x.nome, unidade: x.unidade, quantidade: 0, locacoes: 0, total: 0 };
+      t.quantidade = Math.round((t.quantidade + x.quantidade) * 1000) / 1000;
+      t.total = Math.round((t.total + x.total) * 100) / 100;
+      t.locacoes++;
+      m.set(chave, t);
+    }
+  return [...m.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
 /** Dias que a caixa ficou (ou está) com o cliente. */

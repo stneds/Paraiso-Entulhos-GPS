@@ -25,8 +25,11 @@ Sistema de acompanhamento de caixas de entulho (locação, recolhimento, finance
    operação `cancelar_locacao`). Ela vem **antes** de publicar a versão do app que usa o cancelamento.
    Depois da 008, rode **`009_troca_de_caixa.sql`** (coluna `locacoes.tipo` e a operação `trocar_caixa`),
    também **antes** de publicar a versão do app que usa a troca.
-   Se a 006 ou a 008 for executada de novo, rode as seguintes em ordem, até a 009 (elas recriam funções
-   na versão antiga).
+   Por último, rode **`010_materiais.sql`** (cadastro de materiais, materiais da locação, `valor_caixa` /
+   `valor_materiais` e a operação `editar_locacao`), também **antes** de publicar a versão do app que usa
+   materiais: sem ela, essa versão não carrega os dados.
+   Se a 006, a 008 ou a 009 for executada de novo, rode as seguintes em ordem, até a 010 (elas recriam
+   funções na versão antiga).
 4. **Primeira conta**: *Authentication → Users → Add user* (e-mail + senha, marque *Auto Confirm User*).
    O **primeiro** usuário vira administrador. Para impedir cadastro público, desative
    *Authentication → Sign In / Providers → Allow new users to sign up*.
@@ -77,12 +80,13 @@ src/
 │  ├─ reports/              Página, lista de locações, detalhe, ordenação e janela do PDF
 │  ├─ history/              Histórico de alterações
 │  ├─ data/                 Pendências offline e cópia de segurança
-│  └─ settings/             clients/ (clientes) e users/ (usuários)
+│  └─ settings/             clients/ (clientes), materials/ (materiais), backup/ e users/ (usuários)
 └─ lib/                     Dados e regras (sem tela)
    ├─ store.tsx             Estado, cache offline, fila de envio, tempo real, login diário
    ├─ types.ts              Tipos do domínio
-   ├─ utils/                Funções por assunto: datas, texto, caixas, financeiro, contato,
+   ├─ utils/                Funções por assunto: datas, texto, caixas, financeiro, contato, materiais,
    │                        relatorio, arquivos (importe de "@/lib/utils")
+   ├─ backup.ts             Cópia de segurança em JSON (todas as tabelas de dados, em páginas)
    ├─ pdf.ts                Geração e compartilhamento de PDF
    ├─ supabase.ts, api.ts, senha.ts
    └─ server/               Código só do servidor (chave secreta do Supabase)
@@ -109,6 +113,12 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
   próprios; o saldo da anterior continua nela. Aparece com a etiqueta **Troca** no Financeiro e nos
   Relatórios. Cancelar uma troca pode desfazê-la: a locação anterior é reaberta na caixa original, se esta
   ainda estiver DISPONÍVEL.
+- **Materiais** (areia, brita…) – seção opcional na locação e na troca, com os materiais ativos do cadastro.
+  Cada um entra com quantidade (padrão 1, aceita decimal) e o preço do dia, que fica congelado na locação.
+  `locacoes.valor` é o **total** (caixa + materiais): saldo, pagamentos e inadimplência usam o total. Com
+  material, o valor da caixa é obrigatório. Depois de recolhida, a lista não muda mais, e o total nunca pode
+  ficar menor que o já pago. A troca começa sem materiais e sugere só o valor da caixa. Aparecem no cartão,
+  na Busca, no Financeiro e nos Relatórios/PDF, com o resumo por material no período.
 - **Visão geral** – situação das caixas, a receber, inadimplência e alertas de prazo.
 - **Caixas** (lista suspensa) – **Controle de caixas** e **Mapa de caixas** (mapa navegável com um pino
   por caixa na rua, colorido pelo prazo; tocar no pino mostra cliente, endereço, datas e pagamento).
@@ -130,7 +140,9 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
 - **Histórico** – gerado no banco por triggers, com a conta autora.
 - **Dados e backup** – pendências offline e cópia de segurança completa (JSON).
 - **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
-  opcionais; editar e excluir) e **Usuários** (só administrador). Senhas só são alteradas pelo
+  opcionais; editar e excluir), **Materiais** (nome, unidade e preço; todos cadastram e editam, só o
+  administrador desativa ou reativa; mudança de preço vai para o Histórico), **Backup** (só administrador e com internet: baixa um JSON com todas as
+  tabelas de dados; se alguma falhar, nada é baixado) e **Usuários** (só administrador). Senhas só são alteradas pelo
   administrador: gera senha temporária para outra pessoa (que cria a própria no 1º acesso) ou define a sua.
 
 ## Login diário

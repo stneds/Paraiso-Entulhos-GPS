@@ -1,7 +1,8 @@
 "use client";
 
-import { ROTULO_TIPO, diasDeAtraso, ehTroca, statusPrazo, dinheiro, diasComCliente, formatarData, type Dimensao, type GrupoMovimento } from "@/lib/utils";
+import { ROTULO_TIPO, detalheCobranca, diasDeAtraso, ehTroca, statusPrazo, dinheiro, diasComCliente, formatarData, type Dimensao, type GrupoMovimento } from "@/lib/utils";
 import { Kpi, Painel, Tag } from "@/components/ui";
+import { ResumoMateriais } from "./ResumoMateriais";
 
 export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao }) {
   if (!grupo || grupo.movimentos.length === 0) return <Painel>Nenhum movimento no período.</Painel>;
@@ -16,11 +17,17 @@ export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao 
         Valor <strong>{dinheiro(grupo.valor)}</strong> · recebido <strong className="text-emerald-700">{dinheiro(grupo.pago)}</strong> · em aberto{" "}
         <strong className="text-red-700">{dinheiro(grupo.saldo)}</strong>
       </p>
+      {grupo.valorMateriais > 0 && (
+        <p className="mt-1 text-sm">
+          Caixas <strong>{dinheiro(grupo.valor - grupo.valorMateriais)}</strong> · materiais <strong>{dinheiro(grupo.valorMateriais)}</strong>
+        </p>
+      )}
       {grupo.trocas > 0 && (
         <p className="mt-1 text-sm">
           Trocas <strong>{grupo.trocas}</strong> · valor das trocas <strong>{dinheiro(grupo.valorTrocas)}</strong>
         </p>
       )}
+      <ResumoMateriais movimentos={grupo.movimentos} />
 
       <div className="mt-4 space-y-2">
         {grupo.movimentos.map((m) => {
@@ -62,6 +69,7 @@ export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao 
                   </div>
                 </div>
               </div>
+              {m.materiais.length > 0 && <p className="mt-1.5 text-xs font-semibold text-mata-900">{detalheCobranca(m.caixa, m.valorCaixa, m.materiais, m.valor)}</p>}
               <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-stone-600">
                 <span>
                   {m.valor == null ? "Valor não informado" : `Valor ${dinheiro(m.valor)} · pago ${dinheiro(m.pago)}`}

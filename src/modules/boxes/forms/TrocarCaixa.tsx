@@ -4,10 +4,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa, FormaPagamento } from "@/lib/types";
 import { FORMAS_PAGAMENTO } from "@/lib/types";
-import { dinheiro, estaDisponivel, financeiroLocacao, formatarData, hoje, somarDias } from "@/lib/utils";
+import { dinheiro, estaDisponivel, financeiroLocacao, formatarData, hoje, listaMateriais, somarDias, valorDaCaixa } from "@/lib/utils";
 import { Modal, btn, campo, useUI } from "@/components/ui";
 import { Combobox } from "@/components/forms/Combobox";
 import { Campo, PRAZO_PADRAO_DIAS, Secao } from "./LocacaoForm";
+import { MateriaisSecao, ResumoValores, totalLinhas, validarLinhas, type LinhaMaterial } from "./MateriaisSecao";
 
 type Modo = "outra" | "mesma";
 
@@ -18,18 +19,22 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
   const atual = caixa.locacao;
   const fin = atual ? financeiroLocacao(atual, recebimentos) : null;
 
+  const valorCaixaAtual = atual ? valorDaCaixa(atual) : null;
+
   const [escolha, setEscolha] = useState<Modo | null>(null);
   const [novaId, setNovaId] = useState<string | null>(null);
   const [f, setF] = useState(() => ({
     coleta: hoje(),
     entrega: hoje(),
     prazo: somarDias(hoje(), PRAZO_PADRAO_DIAS),
-    valor: atual?.valor ? String(atual.valor) : "",
+    // Só o valor da caixa: os materiais da locação anterior ficam nela.
+    valor: valorCaixaAtual ? String(valorCaixaAtual) : "",
     obs: "",
     pagData: "",
     pagValor: "",
     pagForma: "" as FormaPagamento | "",
   }));
+  const [linhas, setLinhas] = useState<LinhaMaterial[]>([]);
   const [prazoEditado, setPrazoEditado] = useState(false);
   const [erro, setErro] = useState("");
   const [tentou, setTentou] = useState(false);
@@ -46,6 +51,7 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
   const nova = modo === "mesma" ? caixa : disponiveis.find((c) => c.id === novaId);
 
   const valorNum = f.valor === "" ? null : Number(f.valor);
+  const totalMateriais = totalLinhas(linhas);
   const pagNum = f.pagValor === "" ? 0 : Number(f.pagValor);
   const valorOk = valorNum != null && Number.isFinite(valorNum) && valorNum > 0;
 
@@ -63,16 +69,20 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
       if (f.entrega < f.coleta) throw new Error("A nova entrega não pode ser anterior à coleta.");
       if (f.prazo && f.prazo < f.entrega) throw new Error("O prazo final não pode ser anterior à entrega.");
       if (valorNum == null || !valorOk) throw new Error("Informe o valor da troca.");
+      const materiais = validarLinhas(linhas, valorNum);
+      const total = Math.round((valorNum + totalMateriais) * 100) / 100;
 
       const temPagamento = f.pagValor !== "" || f.pagData !== "" || f.pagForma !== "";
       if (temPagamento) {
         if (!Number.isFinite(pagNum) || pagNum <= 0) throw new Error("Informe o valor pago.");
         if (!f.pagData) throw new Error("Informe a data do pagamento.");
         if (!f.pagForma) throw new Error("Escolha a forma de pagamento.");
-        if (pagNum > valorNum + 0.005) throw new Error(`O valor pago passa do valor da troca (${dinheiro(valorNum)}).`);
+        if (pagNum > total + 0.005) throw new Error(`O valor pago passa do ${linhas.length ? "total" : "valor"} da troca (${dinheiro(total)}).`);
       }
 
-      const resumo = <Resumo caixa={caixa} nova={nova} coleta={f.coleta} entrega={f.entrega} prazo={f.prazo} valor={valorNum} pago={temPagamento ? pagNum : 0} />;
+      const resumo = (
+        <Resumo caixa={caixa} nova={nova} coleta={f.coleta} entrega={f.entrega} prazo={f.prazo} valor={valorNum} linhas={linhas} total={total} pago={temPagamento ? pagNum : 0} />
+      );
       if (!(await confirmar(resumo, { confirmar: "Confirmar troca", voltar: "Voltar" }))) return;
 
       setSalvando(true);
@@ -83,7 +93,8 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
         coletada_em: f.coleta === hoje() ? new Date().toISOString() : `${f.coleta}T12:00:00-03:00`,
         entrega: f.entrega,
         prazo: f.prazo || null,
-        valor: valorNum,
+        valor_caixa: valorNum,
+        materiais,
         obs: f.obs.trim() || null,
         pagamento: temPagamento ? { id: crypto.randomUUID(), data: f.pagData, valor: pagNum, forma: f.pagForma as FormaPagamento } : null,
       });
@@ -175,6 +186,8 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
           </div>
         </Secao>
 
+        <MateriaisSecao linhas={linhas} onChange={setLinhas} />
+
         <Secao titulo="Pagamento da troca">
           <Campo rotulo="Valor da troca (R$) *">
             <input
@@ -188,7 +201,8 @@ export function TrocarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
               onChange={set("valor")}
             />
           </Campo>
-          {!!atual?.valor && <p className="mt-1 text-xs text-stone-500">Sugestão: o valor da locação atual.</p>}
+          {!!valorCaixaAtual && <p className="mt-1 text-xs text-stone-500">Sugestão: o valor da caixa na locação atual.</p>}
+          {linhas.length > 0 && valorNum != null && <ResumoValores caixa={valorNum} materiais={totalMateriais} />}
           <div className="mt-3 text-xs font-bold text-mata-800">Pagamento recebido</div>
           <p className="mb-2 text-xs text-stone-500">Deixe em branco se o cliente vai pagar depois.</p>
           <div className="grid grid-cols-2 gap-3">
@@ -273,7 +287,27 @@ function Opcao({
 }
 
 /** Conferência antes de gravar: o que sai, o que entra e quanto custa. */
-function Resumo({ caixa, nova, coleta, entrega, prazo, valor, pago }: { caixa: Caixa; nova: Caixa; coleta: string; entrega: string; prazo: string; valor: number; pago: number }) {
+function Resumo({
+  caixa,
+  nova,
+  coleta,
+  entrega,
+  prazo,
+  valor,
+  linhas,
+  total,
+  pago,
+}: {
+  caixa: Caixa;
+  nova: Caixa;
+  coleta: string;
+  entrega: string;
+  prazo: string;
+  valor: number;
+  linhas: LinhaMaterial[];
+  total: number;
+  pago: number;
+}) {
   return (
     <div className="space-y-3 text-sm">
       <p className="text-base font-bold">Confira a troca</p>
@@ -298,11 +332,23 @@ function Resumo({ caixa, nova, coleta, entrega, prazo, valor, pago }: { caixa: C
       </div>
       <div className="flex items-baseline justify-between gap-2">
         <span>Valor da troca</span>
-        <strong className="text-lg tabular-nums">{dinheiro(valor)}</strong>
+        <strong className={`${linhas.length ? "" : "text-lg"} tabular-nums`}>{dinheiro(valor)}</strong>
       </div>
+      {linhas.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="min-w-0">{listaMateriais(linhas.map((l) => ({ nome: l.nome, quantidade: Number(l.quantidade), total: 0 })))}</span>
+            <strong className="shrink-0 tabular-nums">{dinheiro(totalLinhas(linhas))}</strong>
+          </div>
+          <div className="flex items-baseline justify-between gap-2 border-t border-stone-200 pt-2">
+            <span>Total</span>
+            <strong className="text-lg tabular-nums">{dinheiro(total)}</strong>
+          </div>
+        </>
+      )}
       {pago > 0 && (
         <p className="text-xs text-stone-600">
-          Pago agora {dinheiro(pago)} · falta {dinheiro(Math.max(0, valor - pago))}
+          Pago agora {dinheiro(pago)} · falta {dinheiro(Math.max(0, total - pago))}
         </p>
       )}
     </div>

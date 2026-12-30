@@ -4,10 +4,11 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa, FormaPagamento } from "@/lib/types";
 import { FORMAS_PAGAMENTO } from "@/lib/types";
-import { dinheiro, financeiroLocacao, formatarData, hoje, somarDias } from "@/lib/utils";
+import { dinheiro, financeiroLocacao, formatarData, hoje, somarDias, valorDaCaixa } from "@/lib/utils";
 import { Modal, Tag, btn, campo, useUI } from "@/components/ui";
 import { ClienteSelect } from "@/components/forms/ClienteSelect";
 import { CancelarLocacao } from "./CancelarLocacao";
+import { MateriaisSecao, ResumoValores, paraLinhas, totalLinhas, validarLinhas } from "./MateriaisSecao";
 import { MapaSeletor, type Ponto } from "@/components/map/MapaSeletor";
 
 export const PRAZO_PADRAO_DIAS = 7;
@@ -31,7 +32,7 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
     prazo: emEdicao ? (atual.prazo ?? "") : somarDias(hoje(), PRAZO_PADRAO_DIAS),
     cliente_id: emEdicao ? atual.cliente_id : null,
     endereco: emEdicao ? (atual.endereco ?? "") : "",
-    valor: emEdicao && atual.valor != null ? String(atual.valor) : "",
+    valor: emEdicao ? String(valorDaCaixa(atual) ?? "") : "",
     obs: emEdicao ? (atual.obs ?? "") : "",
     pagData: "",
     pagValor: "",
@@ -39,6 +40,8 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
   }));
   const [ponto, setPonto] = useState<Ponto | null>(() => (emEdicao && atual.gps_lat != null && atual.gps_lng != null ? { lat: atual.gps_lat, lng: atual.gps_lng } : null));
   const [pontoAlterado, setPontoAlterado] = useState(false);
+  const [originais] = useState(() => (emEdicao ? paraLinhas(caixa.materiais) : []));
+  const [linhas, setLinhas] = useState(originais);
   const [erro, setErro] = useState("");
   const [tentou, setTentou] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -50,7 +53,9 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
   const jaPago = pagos.reduce((a, r) => a + r.valor, 0);
   const valorNum = f.valor === "" ? null : Number(f.valor);
   const pagNum = f.pagValor === "" ? 0 : Number(f.pagValor);
-  const saldoPrevisto = valorNum == null ? null : Math.max(0, valorNum - jaPago - pagNum);
+  const totalMateriais = totalLinhas(linhas);
+  const totalNum = valorNum == null ? null : Math.round((valorNum + totalMateriais) * 100) / 100;
+  const saldoPrevisto = totalNum == null ? null : Math.max(0, totalNum - jaPago - pagNum);
 
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
@@ -61,14 +66,18 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
       if (!f.entrega) throw new Error("Informe a data de entrega.");
       if (f.prazo && f.prazo < f.entrega) throw new Error("O prazo final não pode ser anterior à entrega.");
       if (valorNum != null && (!Number.isFinite(valorNum) || valorNum < 0)) throw new Error("Valor da caixa inválido.");
+      const materiais = validarLinhas(linhas, valorNum);
 
       const temPagamento = f.pagValor !== "" || f.pagData !== "" || f.pagForma !== "";
       if (temPagamento) {
         if (!Number.isFinite(pagNum) || pagNum <= 0) throw new Error("Informe o valor pago.");
         if (!f.pagData) throw new Error("Informe a data do pagamento.");
         if (!f.pagForma) throw new Error("Escolha a forma de pagamento.");
-        if (valorNum != null && jaPago + pagNum > valorNum + 0.005) throw new Error(`O valor pago passa do valor da caixa (${dinheiro(valorNum)}).`);
+        if (totalNum != null && jaPago + pagNum > totalNum + 0.005) throw new Error(`O valor pago passa do ${linhas.length ? "total" : "valor da caixa"} (${dinheiro(totalNum)}).`);
       }
+      if ((linhas.length || originais.length) && (totalNum ?? 0) + 0.005 < jaPago)
+        throw new Error(`O total (${dinheiro(totalNum ?? 0)}) ficaria menor que o já pago (${dinheiro(jaPago)}).`);
+      const mudouMateriais = JSON.stringify(linhas) !== JSON.stringify(originais);
       const pagamento = temPagamento
         ? {
             data: f.pagData,
@@ -90,7 +99,9 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
         endereco: f.endereco.trim() || null,
         entrega: f.entrega,
         prazo: f.prazo || null,
-        valor: valorNum,
+        valor_caixa: valorNum,
+        // Só vai quando mudou, para não desfazer o que outro aparelho incluiu.
+        ...(mudouMateriais ? { materiais } : {}),
         obs: f.obs.trim() || null,
         ...gps,
       };
@@ -224,10 +235,13 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
             />
           </Secao>
 
+          <MateriaisSecao linhas={linhas} onChange={setLinhas} />
+
           <Secao titulo="Pagamento">
             <Campo rotulo="Valor da caixa (R$)">
               <input className={campo} type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={f.valor} onChange={set("valor")} />
             </Campo>
+            {linhas.length > 0 && valorNum != null && <ResumoValores caixa={valorNum} materiais={totalMateriais} />}
 
             {emEdicao && pagos.length > 0 && (
               <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-mata-100">
@@ -288,7 +302,7 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
                 </select>
               </Campo>
             </div>
-            {valorNum != null && (
+            {saldoPrevisto != null && (
               <div className="mt-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-mata-100">
                 Saldo a receber: <strong className={`tabular-nums ${saldoPrevisto ? "text-red-700" : "text-emerald-700"}`}>{dinheiro(saldoPrevisto)}</strong>
               </div>

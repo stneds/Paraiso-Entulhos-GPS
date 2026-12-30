@@ -12,7 +12,7 @@ import { PlanilhaAntiga } from "./PlanilhaAntiga";
 import { Recebidos } from "./Recebidos";
 
 export function FinanceiroPage({ filtroInicial }: { filtroInicial: string }) {
-  const { locacoes, recebimentos, clientesPorId, caixas, pendentes } = useStore();
+  const { locacoes, recebimentos, clientesPorId, materiaisPorLocacao, caixas, pendentes } = useStore();
   const sugestoes = useSugestoesBusca();
   const [aba, setAba] = useState<Aba>(["inadimplentes", "recebidos", "planilha"].includes(filtroInicial) ? (filtroInicial as Aba) : "pendentes");
   const [busca, setBusca] = useState("");
@@ -27,13 +27,14 @@ export function FinanceiroPage({ filtroInicial }: { filtroInicial: string }) {
       const c = l.cliente_id ? clientesPorId.get(l.cliente_id) : undefined;
       return {
         l,
+        materiais: materiaisPorLocacao.get(l.id) ?? [],
         f: financeiroLocacao(l, recebimentos),
         cliente: nomeCliente(l, clientesPorId),
         telefone: c?.telefone ?? null,
         situacaoCaixa: sit.get(l.id) ?? "LOCADO",
       };
     });
-  }, [locacoes, recebimentos, clientesPorId, caixas]);
+  }, [locacoes, recebimentos, clientesPorId, materiaisPorLocacao, caixas]);
 
   // Na rua e ainda não quitada → pendente. Recolhida com saldo → inadimplente.
   const pend = linhas.filter((x) => x.l.status === "ativa" && !["PAGO", "SEM COBRANÇA"].includes(x.f.situacao));

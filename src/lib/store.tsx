@@ -8,10 +8,14 @@ import type {
   CaixaRow,
   CancelarLocacaoArgs,
   Cliente,
+  EditarLocacaoArgs,
   FormaPagamento,
   Historico,
   Locacao,
   LocacaoComRecebimentos,
+  Material,
+  MaterialArgs,
+  MaterialLocacao,
   NovaLocacaoArgs,
   Operacao,
   Pagamento,
@@ -21,7 +25,7 @@ import type {
   Tabela,
   TrocarCaixaArgs,
 } from "@/lib/types";
-import { estaDisponivel, podeTrocar, uid } from "@/lib/utils";
+import { estaDisponivel, podeTrocar, somaMateriais, totalMaterial, uid } from "@/lib/utils";
 import { useUI } from "@/components/ui";
 
 const CACHE_KEY = "paraiso-cache-v2";
@@ -57,11 +61,15 @@ interface Dados {
   recebimentos: Recebimento[];
   clientes: Cliente[];
   pagamentos: Pagamento[];
+  materiais: Material[];
+  /** Materiais das locações em aberto. */
+  locacao_materiais: MaterialLocacao[];
 }
-const VAZIO: Dados = { caixas: [], locacoes: [], recebimentos: [], clientes: [], pagamentos: [] };
+const VAZIO: Dados = { caixas: [], locacoes: [], recebimentos: [], clientes: [], pagamentos: [], materiais: [], locacao_materiais: [] };
 
 export type CamposCliente = Omit<Cliente, "id">;
-export type CamposLocacao = Pick<Locacao, "cliente_id" | "endereco" | "entrega" | "prazo" | "valor" | "obs" | "gps_lat" | "gps_lng" | "gps_precisao" | "gps_em">;
+export type CamposMaterial = Pick<Material, "nome" | "unidade" | "preco">;
+export type CamposLocacao = Omit<EditarLocacaoArgs, "locacao_id" | "situacao" | "pagamento">;
 export interface NovoRecebimento {
   data: string;
   valor: number;
@@ -80,6 +88,10 @@ interface Store {
   clientes: Cliente[];
   clientesPorId: Map<string, Cliente>;
   pagamentos: Pagamento[];
+  /** Cadastro completo, com os desativados. */
+  materiais: Material[];
+  /** Materiais de cada locação em aberto. */
+  materiaisPorLocacao: Map<string, MaterialLocacao[]>;
   pronto: boolean;
   session: Session | null;
   perfil: Perfil | null;
@@ -108,6 +120,9 @@ interface Store {
   excluirRecebimento(id: string): Promise<void>;
   salvarCliente(id: string | null, campos: CamposCliente): Promise<string>;
   excluirCliente(id: string): Promise<void>;
+  salvarMaterial(id: string | null, campos: CamposMaterial): Promise<void>;
+  /** Desativa ou reativa (só administrador; o banco também confere). */
+  ativarMaterial(id: string, ativo: boolean): Promise<void>;
   salvarPagamento(id: string | null, campos: PagamentoCampos): Promise<void>;
   excluirPagamento(id: string): Promise<void>;
   descartarPendentes(): Promise<void>;
@@ -150,6 +165,29 @@ const op = (tabela: Tabela, tipo: OpTabela["tipo"], id: string, valores?: Record
   em: new Date().toISOString(),
 });
 
+/** Locação nova na tela: valor da caixa + materiais, como o banco calcula. */
+function abrirLocacao(d: Dados, id: string, args: { valor_caixa?: number | null; valor?: number | null; materiais?: MaterialArgs[] }) {
+  const valor_caixa = args.valor_caixa !== undefined ? args.valor_caixa : (args.valor ?? null);
+  const linhas = linhasMateriais(d, id, args.materiais ?? []);
+  const valor_materiais = somaMateriais(linhas);
+  return {
+    valores: { valor: somarValor(valor_caixa, valor_materiais), valor_caixa, valor_materiais },
+    ops: linhas.map(({ id: lid, ...l }) => op("locacao_materiais", "insert", lid, l)),
+  };
+}
+
+const somarValor = (caixa: number | null, materiais: number) => (caixa == null ? null : Math.round((caixa + materiais) * 100) / 100);
+
+/** Material que já estava na locação mantém nome e preço; só a quantidade muda. */
+function linhasMateriais(d: Dados, locacao_id: string, itens: MaterialArgs[]): MaterialLocacao[] {
+  return itens.map((i) => {
+    const antes = d.locacao_materiais.find((m) => m.locacao_id === locacao_id && m.material_id === i.material_id);
+    const cadastro = d.materiais.find((m) => m.id === i.material_id);
+    const base = antes ?? { id: i.id, locacao_id, material_id: i.material_id, nome: cadastro?.nome ?? "Material", unidade: cadastro?.unidade ?? "", preco: i.preco };
+    return { ...base, quantidade: i.quantidade, total: totalMaterial(i.quantidade, base.preco) };
+  });
+}
+
 /** Traduz uma operação em transação para as mudanças equivalentes nas tabelas (para a tela responder na hora). */
 function expandir(o: Operacao, d: Dados): OpTabela[] {
   if (o.tipo !== "rpc") return [o];
@@ -163,8 +201,9 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
       return ops;
     }
     if (o.anterior && !d.locacoes.some((x) => x.id === l.anterior_id)) {
-      const { id, recebimentos, ...resto } = o.anterior;
+      const { id, recebimentos, locacao_materiais, ...resto } = o.anterior;
       ops.push(op("locacoes", "insert", id, resto));
+      for (const { id: mid, ...m } of locacao_materiais ?? []) ops.push(op("locacao_materiais", "insert", mid, m));
       for (const { id: rid, ...r } of recebimentos) ops.push(op("recebimentos", "insert", rid, r));
     }
     // Troca por outra caixa: a nova volta ao pátio e a anterior retorna para a caixa original.
@@ -177,8 +216,33 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
     );
     return ops;
   }
+  if (o.rpc === "editar_locacao") {
+    const { locacao_id, situacao, materiais, pagamento, ...campos } = o.args;
+    const l = d.locacoes.find((x) => x.id === locacao_id);
+    if (!l || l.status === "cancelada") return [];
+    const ops: OpTabela[] = [];
+    const antes = d.locacao_materiais.filter((m) => m.locacao_id === locacao_id);
+    const linhas = materiais ? linhasMateriais(d, locacao_id, materiais) : antes;
+    if (materiais) {
+      for (const m of antes) if (!linhas.some((x) => x.id === m.id)) ops.push(op("locacao_materiais", "delete", m.id));
+      for (const { id, ...m } of linhas) ops.push(op("locacao_materiais", "insert", id, m));
+    }
+    const valor_materiais = somaMateriais(linhas);
+    const cliente = d.clientes.find((c) => c.id === campos.cliente_id);
+    ops.push(
+      op("locacoes", "update", locacao_id, { ...campos, ...(cliente ? { cliente: cliente.nome } : {}), valor: somarValor(campos.valor_caixa, valor_materiais), valor_materiais }),
+    );
+    const caixa = d.caixas.find((c) => c.locacao_id === locacao_id);
+    if (caixa && situacao && caixa.situacao !== situacao) ops.push(op("caixas", "update", caixa.id, { situacao }));
+    if (pagamento) {
+      const { id, ...resto } = pagamento;
+      ops.push(op("recebimentos", "insert", id, { ...resto, locacao_id }));
+    }
+    return ops;
+  }
   if (o.rpc === "trocar_caixa") {
     const a = o.args;
+    const novo = abrirLocacao(d, a.id, a);
     const l = d.locacoes.find((x) => x.id === a.locacao_id);
     const atual = d.caixas.find((x) => x.locacao_id === a.locacao_id);
     const nova = d.caixas.find((x) => x.id === a.nova_caixa_id);
@@ -200,7 +264,7 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
         gps_em: l.gps_em,
         entrega: a.entrega,
         prazo: a.prazo,
-        valor: a.valor,
+        ...novo.valores,
         obs: a.obs,
         status: "ativa",
         recolhida_em: null,
@@ -209,6 +273,7 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
         anterior_id: l.id,
         anterior_situacao: atual.situacao,
       }),
+      ...novo.ops,
     ];
     if (!mesma) ops.push(op("caixas", "update", atual.id, { situacao: "DISPONÍVEL", locacao_id: null, obs: null }));
     ops.push(op("caixas", "update", nova.id, { situacao: "LOCADO", locacao_id: a.id, obs: null }));
@@ -226,6 +291,7 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
     return ops;
   }
   const a = o.args;
+  const novo = abrirLocacao(d, a.id, a);
   const ops: OpTabela[] = [];
   const recolhe = !!caixa.locacao_id && !!a.recolher_anterior;
   if (caixa.locacao_id && recolhe) ops.push(op("locacoes", "update", caixa.locacao_id, { status: "encerrada", recolhida_em: a.recolhida_em ?? o.em, encerrada_em: o.em }));
@@ -239,7 +305,7 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
       endereco: a.endereco,
       entrega: a.entrega,
       prazo: a.prazo,
-      valor: a.valor,
+      ...novo.valores,
       obs: a.obs,
       gps_lat: a.gps_lat,
       gps_lng: a.gps_lng,
@@ -252,6 +318,7 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
       anterior_id: recolhe ? caixa.locacao_id : null,
       anterior_situacao: recolhe ? caixa.situacao : null,
     }),
+    ...novo.ops,
     op("caixas", "update", caixa.id, { situacao: a.situacao, locacao_id: a.id, obs: null }),
   );
   if (a.pagamento) {
@@ -269,6 +336,8 @@ function aplicar(dados: Dados, ops: Operacao[]): Dados {
     recebimentos: [...dados.recebimentos],
     clientes: [...dados.clientes],
     pagamentos: [...dados.pagamentos],
+    materiais: [...dados.materiais],
+    locacao_materiais: [...dados.locacao_materiais],
   };
   for (const o of ops) {
     for (const t of expandir(o, next)) {
@@ -276,18 +345,27 @@ function aplicar(dados: Dados, ops: Operacao[]): Dados {
       const i = lista.findIndex((x) => x.id === t.id);
       if (t.tipo === "delete") {
         if (i >= 0) lista.splice(i, 1);
-        if (t.tabela === "locacoes") next.recebimentos = next.recebimentos.filter((r) => r.locacao_id !== t.id);
+        if (t.tabela === "locacoes") {
+          next.recebimentos = next.recebimentos.filter((r) => r.locacao_id !== t.id);
+          next.locacao_materiais = next.locacao_materiais.filter((m) => m.locacao_id !== t.id);
+        }
       } else if (t.tipo === "insert") {
         const row = { id: t.id, ...t.valores };
         if (i >= 0) lista[i] = row;
         else lista.push(row);
       } else if (i >= 0) {
         lista[i] = { ...lista[i], ...t.valores };
+        // Gravação só do total ("Informar pagamento" ou operação antiga da fila): o banco ajusta o valor da caixa.
+        if (t.tabela === "locacoes" && t.valores && "valor" in t.valores && !("valor_caixa" in t.valores)) {
+          const l = lista[i] as unknown as Locacao;
+          l.valor_caixa = l.valor == null ? null : somarValor(l.valor, -(l.valor_materiais ?? 0));
+        }
       }
     }
   }
   next.caixas.sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }));
   next.clientes.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  next.materiais.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   return next;
 }
 
@@ -298,10 +376,12 @@ function erroDeRede(msg: string) {
 function mensagemErro(msg: string): string {
   if (/caixas_codigo|caixas.*duplicate|duplicate key.*codigo/i.test(msg)) return "Já existe uma caixa com essa identificação.";
   if (/clientes_nome_unico/i.test(msg)) return "Já existe um cliente com esse nome.";
+  if (/materiais_nome_unico/i.test(msg)) return "Já existe um material com esse nome.";
   if (/duplicate key/i.test(msg)) return "Registro duplicado.";
   if (/prazo_apos_entrega/i.test(msg)) return "O prazo não pode ser anterior à entrega.";
   if (/cancelar_locacao.*schema cache/i.test(msg)) return "O banco ainda não foi atualizado para cancelar lançamentos (migração 008).";
   if (/trocar_caixa.*schema cache/i.test(msg)) return "O banco ainda não foi atualizado para trocar caixas (migração 009).";
+  if (/(editar_locacao|materiais).*schema cache/i.test(msg)) return "O banco ainda não foi atualizado para os materiais (migração 010).";
   if (/row-level security|permission denied/i.test(msg)) return "Sua conta não tem permissão para esta ação.";
   return msg;
 }
@@ -315,8 +395,13 @@ async function enviar(o: Operacao) {
     ({ error } = await sb.rpc(o.rpc, { p: o.args }));
   } else {
     const db = sb.from(o.tabela);
+    // Reenvio do cadastro de um material não desfaz um preço alterado depois.
     ({ error } =
-      o.tipo === "delete" ? await db.delete().eq("id", o.id) : o.tipo === "insert" ? await db.upsert({ id: o.id, ...o.valores }) : await db.update(o.valores!).eq("id", o.id));
+      o.tipo === "delete"
+        ? await db.delete().eq("id", o.id)
+        : o.tipo === "insert"
+          ? await db.upsert({ id: o.id, ...o.valores }, { ignoreDuplicates: o.tabela === "materiais" })
+          : await db.update(o.valores!).eq("id", o.id));
   }
   if (error) {
     if (erroDeRede(error.message)) throw new ErroRede(error.message);
@@ -363,6 +448,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const locacoes = useMemo(() => dados.locacoes.filter((l) => l.status !== "cancelada"), [dados.locacoes]);
   const canceladas = useMemo(() => new Set(dados.locacoes.filter((l) => l.status === "cancelada").map((l) => l.id)), [dados.locacoes]);
 
+  const materiaisPorLocacao = useMemo(() => {
+    const m = new Map<string, MaterialLocacao[]>();
+    for (const x of dados.locacao_materiais) m.set(x.locacao_id, [...(m.get(x.locacao_id) ?? []), x]);
+    for (const l of m.values()) l.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return m;
+  }, [dados.locacao_materiais]);
+
   // Caixa + locação atual, no formato que as telas usam.
   const caixas = useMemo<Caixa[]>(() => {
     const locPorId = new Map(dados.locacoes.map((l) => [l.id, l]));
@@ -371,6 +463,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return {
         ...c,
         locacao: l,
+        materiais: (l && materiaisPorLocacao.get(l.id)) || [],
         cliente: l ? (l.cliente_id && clientesPorId.get(l.cliente_id)?.nome) || l.cliente || null : null,
         cliente_id: l?.cliente_id ?? null,
         endereco: l?.endereco ?? null,
@@ -383,27 +476,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         gps_em: l?.gps_em ?? null,
       };
     });
-  }, [dados.caixas, dados.locacoes, clientesPorId]);
+  }, [dados.caixas, dados.locacoes, clientesPorId, materiaisPorLocacao]);
 
   const carregar = useCallback(async () => {
     const db = supabase();
-    const [c, l, r, cl, p, h] = await Promise.all([
+    const [c, l, r, cl, p, h, mt, lm] = await Promise.all([
       db.from("caixas").select(CAMPOS_CAIXA).order("codigo"),
       db.from("locacoes").select("*").eq("aberta", true),
       db.from("recebimentos").select("*, locacoes!inner(aberta)").eq("locacoes.aberta", true),
       db.from("clientes").select("id,nome,documento,telefone,email").order("nome"),
       db.from("pagamentos").select("*").order("cliente"),
       db.from("historico").select("*").order("em", { ascending: false }).limit(300),
+      db.from("materiais").select("id,nome,unidade,preco,ativo").order("nome"),
+      db.from("locacao_materiais").select("*, locacoes!inner(aberta)").eq("locacoes.aberta", true),
     ]);
-    const erro = c.error || l.error || r.error || cl.error || p.error || h.error;
+    const erro = c.error || l.error || r.error || cl.error || p.error || h.error || mt.error || lm.error;
     if (erro) {
       if (erroDeRede(erro.message)) throw new ErroRede(erro.message);
-      if (/does not exist|schema cache/i.test(erro.message)) throw new Error("O banco ainda não foi atualizado para esta versão do app (migração 006).");
+      if (/does not exist|schema cache|could not find/i.test(erro.message))
+        throw new Error("O banco ainda não foi atualizado para esta versão do app (rode as migrações até a 010).");
       throw new Error(erro.message);
     }
     const novo: Dados = {
       caixas: (c.data as CaixaRow[]).sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true })),
-      locacoes: (l.data as Locacao[]).map((x) => ({ ...x, valor: x.valor == null ? null : Number(x.valor) })),
+      locacoes: (l.data as Locacao[]).map(numerosValor),
       recebimentos: (r.data as (Recebimento & { locacoes?: unknown })[]).map((x) => ({
         id: x.id,
         locacao_id: x.locacao_id,
@@ -414,6 +510,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       })),
       clientes: cl.data as Cliente[],
       pagamentos: p.data as Pagamento[],
+      materiais: (mt.data as Material[]).map((m) => ({ ...m, preco: Number(m.preco) })),
+      locacao_materiais: (lm.data as MaterialLocacao[]).map(numerosMaterial),
     };
     const agora = new Date().toISOString();
     setServidor(novo);
@@ -509,6 +607,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         recebimentos: cache.recebimentos ?? [],
         clientes: cache.clientes ?? [],
         pagamentos: cache.pagamentos ?? [],
+        materiais: cache.materiais ?? [],
+        locacao_materiais: cache.locacao_materiais ?? [],
       });
       setHistorico(cache.historico ?? []);
       setUltimaAtualizacao(cache.ultimaAtualizacao ?? null);
@@ -574,7 +674,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       timer = setTimeout(() => sincronizar(), 600);
     };
     let canal = supabase().channel("paraiso-dados");
-    for (const t of ["caixas", "locacoes", "recebimentos", "clientes", "pagamentos", "historico"])
+    for (const t of ["caixas", "locacoes", "recebimentos", "clientes", "pagamentos", "historico", "materiais", "locacao_materiais"])
       canal = canal.on("postgres_changes", { event: "*", schema: "public", table: t }, agendar);
     canal.subscribe();
     const voltou = () => {
@@ -608,6 +708,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setFila, sincronizar],
   );
 
+  /** Executa uma operação e falha se o servidor recusar; devolve false se ela ficou na fila para enviar depois. */
+  const executarOuFalhar = useCallback(
+    async (o: Operacao) => {
+      await executar([o]);
+      const recusa = recusadasRef.current.get(o.uid);
+      if (recusa) throw new Error(recusa);
+      return !filaRef.current.some((x) => x.uid === o.uid);
+    },
+    [executar],
+  );
+
   // ---------- Caixas ----------
   const criarCaixa = useCallback((codigo: string) => executar([op("caixas", "insert", uid(), { codigo, situacao: "DISPONÍVEL", obs: null })]), [executar]);
   const editarCaixa: Store["editarCaixa"] = useCallback((id, campos) => executar([op("caixas", "update", id, { ...campos })]), [executar]);
@@ -615,22 +726,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // ---------- Locações ----------
   const novaLocacao: Store["novaLocacao"] = useCallback(
-    (args) => executar([{ uid: uid(), tipo: "rpc", rpc: "nova_locacao", args: { ...args, id: uid() }, em: new Date().toISOString() }]),
-    [executar],
+    async (args) => {
+      await executarOuFalhar({ uid: uid(), tipo: "rpc", rpc: "nova_locacao", args: { ...args, id: uid() }, em: new Date().toISOString() });
+    },
+    [executarOuFalhar],
   );
 
   const editarLocacao: Store["editarLocacao"] = useCallback(
     async (locacaoId, campos, opcoes = {}) => {
-      const d = dadosRef.current;
-      const l = d.locacoes.find((x) => x.id === locacaoId);
-      const cliente = campos.cliente_id ? d.clientes.find((c) => c.id === campos.cliente_id) : undefined;
-      const ops: Operacao[] = [op("locacoes", "update", locacaoId, { ...campos, ...(cliente ? { cliente: cliente.nome } : {}) })];
-      const caixa = l?.caixa_id ? d.caixas.find((c) => c.id === l.caixa_id) : undefined;
-      if (caixa && opcoes.situacao && caixa.situacao !== opcoes.situacao) ops.push(op("caixas", "update", caixa.id, { situacao: opcoes.situacao }));
-      if (opcoes.pagamento) ops.push(op("recebimentos", "insert", uid(), { ...opcoes.pagamento, locacao_id: locacaoId }));
-      await executar(ops);
+      const args: EditarLocacaoArgs = { ...campos, locacao_id: locacaoId, situacao: opcoes.situacao, pagamento: opcoes.pagamento && { id: uid(), ...opcoes.pagamento } };
+      await executarOuFalhar({ uid: uid(), tipo: "rpc", rpc: "editar_locacao", args, em: new Date().toISOString() });
     },
-    [executar],
+    [executarOuFalhar],
   );
 
   const recolher = useCallback(
@@ -647,13 +754,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!l || l.status !== "ativa" || !atual || !podeTrocar(atual)) throw new Error("Só a locação atual da caixa pode ser trocada. Esta já foi recolhida, trocada ou cancelada.");
       if (!nova) throw new Error("Escolha a caixa que vai ficar com o cliente.");
       if (nova.id !== atual.id && !estaDisponivel(nova)) throw new Error(`A ${nova.codigo} não está mais disponível. Escolha outra caixa.`);
-      const o: Operacao = { uid: uid(), tipo: "rpc", rpc: "trocar_caixa", args: { ...args, id: uid() }, em: new Date().toISOString() };
-      await executar([o]);
-      const recusa = recusadasRef.current.get(o.uid);
-      if (recusa) throw new Error(recusa);
-      return !filaRef.current.some((x) => x.uid === o.uid);
+      return executarOuFalhar({ uid: uid(), tipo: "rpc", rpc: "trocar_caixa", args: { ...args, id: uid() }, em: new Date().toISOString() });
     },
-    [executar],
+    [executarOuFalhar],
   );
 
   const cancelarLocacao: Store["cancelarLocacao"] = useCallback(
@@ -665,12 +768,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (d.recebimentos.some((r) => r.locacao_id === l.id)) throw new Error("Esta locação tem pagamento registrado. Remova o pagamento antes de cancelar o lançamento.");
       if (args.destino === "reabrir" && (!anterior || anterior.id !== l.anterior_id)) throw new Error("Não foi possível carregar a locação anterior.");
       const em = new Date().toISOString();
-      const o: Operacao = { uid: uid(), tipo: "rpc", rpc: "cancelar_locacao", args: { ...args, em }, em, ...(args.destino === "reabrir" ? { anterior } : {}) };
-      await executar([o]);
-      const recusa = recusadasRef.current.get(o.uid);
-      if (recusa) throw new Error(recusa);
+      await executarOuFalhar({ uid: uid(), tipo: "rpc", rpc: "cancelar_locacao", args: { ...args, em }, em, ...(args.destino === "reabrir" ? { anterior } : {}) });
     },
-    [executar],
+    [executarOuFalhar],
   );
 
   // ---------- Financeiro ----------
@@ -695,6 +795,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [executar],
   );
   const excluirCliente = useCallback((id: string) => executar([op("clientes", "delete", id)]), [executar]);
+
+  // ---------- Materiais ----------
+  const salvarMaterial: Store["salvarMaterial"] = useCallback(
+    async (id, campos) => {
+      await executarOuFalhar(op("materiais", id ? "update" : "insert", id ?? uid(), id ? { ...campos } : { ...campos, ativo: true }));
+    },
+    [executarOuFalhar],
+  );
+  const ativarMaterial: Store["ativarMaterial"] = useCallback(
+    async (id, ativo) => {
+      await executarOuFalhar(op("materiais", "update", id, { ativo }));
+    },
+    [executarOuFalhar],
+  );
 
   // ---------- Registros antigos da planilha ----------
   const salvarPagamento: Store["salvarPagamento"] = useCallback(
@@ -746,6 +860,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     clientes: dados.clientes,
     clientesPorId,
     pagamentos: dados.pagamentos,
+    materiais: dados.materiais,
+    materiaisPorLocacao,
     pronto,
     session,
     perfil,
@@ -772,6 +888,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     excluirRecebimento,
     salvarCliente,
     excluirCliente,
+    salvarMaterial,
+    ativarMaterial,
     salvarPagamento,
     excluirPagamento,
     descartarPendentes,
@@ -784,10 +902,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------
 // Consultas sob demanda (relatórios e recebimentos do período)
 // ---------------------------------------------------------------------
-const COM_RECEBIMENTOS = "*, recebimentos(id, locacao_id, data, valor, forma, obs)";
+const COM_RECEBIMENTOS = "*, recebimentos(id, locacao_id, data, valor, forma, obs), locacao_materiais(id, locacao_id, material_id, nome, unidade, quantidade, preco, total)";
+
+function numerosValor<T extends Locacao>(l: T): T {
+  const n = (v: number | null | undefined) => (v == null ? null : Number(v));
+  return { ...l, valor: n(l.valor), valor_caixa: n(l.valor_caixa), valor_materiais: Number(l.valor_materiais ?? 0) };
+}
+
+const numerosMaterial = ({ id, locacao_id, material_id, nome, unidade, quantidade, preco, total }: MaterialLocacao): MaterialLocacao => ({
+  id,
+  locacao_id,
+  material_id,
+  nome,
+  unidade,
+  quantidade: Number(quantidade),
+  preco: Number(preco),
+  total: Number(total),
+});
+
 const numerosLocacao = (l: LocacaoComRecebimentos): LocacaoComRecebimentos => ({
-  ...l,
-  valor: l.valor == null ? null : Number(l.valor),
+  ...numerosValor(l),
+  locacao_materiais: (l.locacao_materiais ?? []).map(numerosMaterial),
   recebimentos: (l.recebimentos ?? []).map((r) => ({ ...r, valor: Number(r.valor) })),
 });
 

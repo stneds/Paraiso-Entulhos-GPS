@@ -34,6 +34,7 @@ export interface Caixa extends CaixaRow, Gps {
   prazo: string | null;
   valor: number | null;
   locacao: Locacao | null;
+  materiais: MaterialLocacao[];
 }
 
 export interface Cliente {
@@ -43,6 +44,30 @@ export interface Cliente {
   telefone: string | null;
   email: string | null;
 }
+
+/** Cadastro de materiais (Configurações → Materiais). Não é excluído, só desativado. */
+export interface Material {
+  id: string;
+  nome: string;
+  unidade: string;
+  preco: number;
+  ativo: boolean;
+}
+
+/** Material de uma locação, com nome, unidade e preço do dia em que entrou nela. */
+export interface MaterialLocacao {
+  id: string;
+  locacao_id: string;
+  material_id: string;
+  nome: string;
+  unidade: string;
+  quantidade: number;
+  preco: number;
+  total: number;
+}
+
+/** O que vai para o banco: o preço é o que a pessoa viu ao lançar. */
+export type MaterialArgs = Pick<MaterialLocacao, "id" | "material_id" | "quantidade" | "preco">;
 
 /** Como a locação começou: lançada do zero ou por troca (devolvendo a mesma caixa ou levando outra). */
 export type TipoLocacao = "locacao" | "troca_mesma" | "troca_outra";
@@ -57,7 +82,11 @@ export interface Locacao extends Gps {
   endereco: string | null;
   entrega: string | null;
   prazo: string | null;
+  /** TOTAL a pagar: caixa + materiais (calculado no banco). */
   valor: number | null;
+  /** Ausentes em dados salvos no aparelho antes da migração 010: use valorDaCaixa(). */
+  valor_caixa?: number | null;
+  valor_materiais?: number;
   obs: string | null;
   /** "cancelada" = lançada por engano: fica só no banco e no Histórico, fora das telas e relatórios. */
   status: "ativa" | "encerrada" | "cancelada";
@@ -81,7 +110,7 @@ export interface Recebimento {
   obs: string | null;
 }
 
-export type LocacaoComRecebimentos = Locacao & { recebimentos: Recebimento[] };
+export type LocacaoComRecebimentos = Locacao & { recebimentos: Recebimento[]; locacao_materiais?: MaterialLocacao[] };
 
 /** Registros financeiros antigos, importados da planilha. */
 export interface Pagamento {
@@ -109,7 +138,7 @@ export interface Perfil {
   trocar_senha?: boolean;
 }
 
-export type Tabela = "caixas" | "locacoes" | "pagamentos" | "clientes" | "recebimentos";
+export type Tabela = "caixas" | "locacoes" | "pagamentos" | "clientes" | "recebimentos" | "materiais" | "locacao_materiais";
 
 export interface NovaLocacaoArgs {
   id: string;
@@ -119,7 +148,10 @@ export interface NovaLocacaoArgs {
   endereco: string | null;
   entrega: string;
   prazo: string | null;
-  valor: number | null;
+  valor_caixa?: number | null;
+  /** Só em operações gravadas na fila antes dos materiais: era o valor da caixa. */
+  valor?: number | null;
+  materiais?: MaterialArgs[];
   obs: string | null;
   gps_lat: number | null;
   gps_lng: number | null;
@@ -139,8 +171,25 @@ export interface TrocarCaixaArgs {
   coletada_em: string;
   entrega: string;
   prazo: string | null;
-  valor: number;
+  valor_caixa?: number;
+  /** Só em operações gravadas na fila antes dos materiais: era o valor da troca. */
+  valor?: number;
+  materiais?: MaterialArgs[];
   obs: string | null;
+  pagamento?: NovaLocacaoArgs["pagamento"];
+}
+
+export interface EditarLocacaoArgs extends Gps {
+  locacao_id: string;
+  cliente_id: string | null;
+  endereco: string | null;
+  entrega: string | null;
+  prazo: string | null;
+  valor_caixa: number | null;
+  obs: string | null;
+  situacao?: "LOCADO" | "RECOLHER";
+  /** Ausente = os materiais ficam como estão. */
+  materiais?: MaterialArgs[];
   pagamento?: NovaLocacaoArgs["pagamento"];
 }
 
@@ -165,6 +214,7 @@ export type Operacao =
       em: string;
     }
   | { uid: string; tipo: "rpc"; rpc: "nova_locacao"; args: NovaLocacaoArgs; em: string; tabela?: undefined }
+  | { uid: string; tipo: "rpc"; rpc: "editar_locacao"; args: EditarLocacaoArgs; em: string; tabela?: undefined }
   | { uid: string; tipo: "rpc"; rpc: "trocar_caixa"; args: TrocarCaixaArgs; em: string; tabela?: undefined }
   | { uid: string; tipo: "rpc"; rpc: "recolher_caixa"; args: { caixa_id: string; em: string }; em: string; tabela?: undefined }
   | {

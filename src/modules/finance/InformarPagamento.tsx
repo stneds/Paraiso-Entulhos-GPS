@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useStore } from "@/lib/store";
 import type { FormaPagamento } from "@/lib/types";
 import { FORMAS_PAGAMENTO } from "@/lib/types";
-import { dinheiro, ehTroca, formatarData, hoje } from "@/lib/utils";
+import { detalheCobranca, dinheiro, ehTroca, formatarData, hoje, valorDaCaixa } from "@/lib/utils";
 import { Modal, Tag, btn, campo, useUI } from "@/components/ui";
 import type { Linha } from "./tipos";
 
@@ -57,6 +57,9 @@ export function InformarPagamento({ linha, onFechar }: { linha: Linha; onFechar:
             {linha.l.caixa_codigo} · entregue em {formatarData(linha.l.entrega)}
             {linha.l.recolhida_em && ` · coletada em ${formatarData(linha.l.recolhida_em)}`}
           </div>
+          {linha.materiais.length > 0 && (
+            <div className="mt-1 text-xs text-stone-600">{detalheCobranca(linha.l.caixa_codigo, valorDaCaixa(linha.l), linha.materiais, linha.f.valor)}</div>
+          )}
           {!semValor && (
             <div className="mt-1">
               Valor {dinheiro(linha.f.valor)} · já pago {dinheiro(linha.f.pago)} · <strong className="text-red-700">falta {dinheiro(linha.f.saldo)}</strong>

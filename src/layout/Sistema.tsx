@@ -11,6 +11,8 @@ import { RelatoriosPage } from "@/modules/reports/RelatoriosPage";
 import { HistoricoPage } from "@/modules/history/HistoricoPage";
 import { DadosPage } from "@/modules/data/DadosPage";
 import { ClientesPage } from "@/modules/settings/clients/ClientesPage";
+import { MateriaisPage } from "@/modules/settings/materials/MateriaisPage";
+import { BackupPage } from "@/modules/settings/backup/BackupPage";
 import { UsuariosPage } from "@/modules/settings/users/UsuariosPage";
 import { BuscarPage } from "@/modules/search/BuscarPage";
 import { LogoComNome } from "@/components/brand/Logo";
@@ -59,7 +61,9 @@ export function Sistema() {
     historico: <HistoricoPage />,
     dados: <DadosPage />,
     clientes: <ClientesPage />,
+    materiais: <MateriaisPage />,
     usuarios: <UsuariosPage />,
+    backup: <BackupPage />,
   }[pagina];
 
   return (

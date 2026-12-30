@@ -2,7 +2,7 @@
 
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
-import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, podeTrocar } from "@/lib/utils";
+import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, listaMateriais, naRua, podeTrocar } from "@/lib/utils";
 import { MenuAcoes, Tag, btn } from "@/components/ui";
 
 export function CartaoCaixa({
@@ -74,6 +74,7 @@ export function CartaoCaixa({
               <Tag valor={fin.situacao} />
             </div>
           )}
+          {c.materiais.length > 0 && <p className="mt-1.5 truncate text-xs text-stone-600">Materiais: {listaMateriais(c.materiais)}</p>}
           {temGps && <p className="mt-1.5 text-xs text-stone-500">📍 Local de entrega marcado no mapa</p>}
         </>
       ) : (

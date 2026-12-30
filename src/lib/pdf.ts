@@ -19,6 +19,8 @@ export interface RelatorioPdf {
   destacar?: (linha: number, coluna: number) => boolean;
   paisagem?: boolean;
   rodapeTabela?: string[];
+  /** Tabelas menores depois da principal. */
+  extras?: { titulo: string; colunas: ColunaPdf[]; linhas: string[][] }[];
 }
 
 const VERDE: [number, number, number] = [20, 61, 46];
@@ -75,14 +77,29 @@ export async function gerarPdf(r: RelatorioPdf): Promise<Blob> {
   if (logo) {
     doc.addImage(logo, "JPEG", m, y - 2, 52, 15, undefined, "FAST");
   } else {
-    doc.setFont("helvetica", "bold").setFontSize(16).setTextColor(...VERDE).text("PARAÍSO ENTULHO", m, y + 7);
+    doc
+      .setFont("helvetica", "bold")
+      .setFontSize(16)
+      .setTextColor(...VERDE)
+      .text("PARAÍSO ENTULHO", m, y + 7);
   }
-  doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...CINZA).text(limpar(`Emitido em ${emitido}`), larg - m, y + 3, { align: "right" });
+  doc
+    .setFont("helvetica", "normal")
+    .setFontSize(8)
+    .setTextColor(...CINZA)
+    .text(limpar(`Emitido em ${emitido}`), larg - m, y + 3, { align: "right" });
   y += 18;
-  doc.setDrawColor(...VERDE).setLineWidth(0.6).line(m, y, larg - m, y);
+  doc
+    .setDrawColor(...VERDE)
+    .setLineWidth(0.6)
+    .line(m, y, larg - m, y);
   y += 7;
 
-  doc.setFont("helvetica", "bold").setFontSize(14).setTextColor(...VERDE).text(limpar(r.titulo), m, y);
+  doc
+    .setFont("helvetica", "bold")
+    .setFontSize(14)
+    .setTextColor(...VERDE)
+    .text(limpar(r.titulo), m, y);
   y += 5.5;
   doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(60, 60, 60);
   for (const d of r.detalhes) {
@@ -102,7 +119,11 @@ export async function gerarPdf(r: RelatorioPdf): Promise<Blob> {
       const x = m + col * (w + gap);
       const yy = y + lin * 16;
       doc.setFillColor(...VERDE_CLARO).roundedRect(x, yy, w, 13.5, 2, 2, "F");
-      doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...CINZA).text(limpar(k.rotulo), x + 2.5, yy + 4.6);
+      doc
+        .setFont("helvetica", "normal")
+        .setFontSize(7.5)
+        .setTextColor(...CINZA)
+        .text(limpar(k.rotulo), x + 2.5, yy + 4.6);
       doc
         .setFont("helvetica", "bold")
         .setFontSize(11.5)
@@ -136,11 +157,37 @@ export async function gerarPdf(r: RelatorioPdf): Promise<Blob> {
     },
   });
 
+  for (const e of r.extras ?? []) {
+    let topo = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
+    if (topo > alt - 35) {
+      doc.addPage();
+      topo = m + 5;
+    }
+    doc
+      .setFont("helvetica", "bold")
+      .setFontSize(11)
+      .setTextColor(...VERDE)
+      .text(limpar(e.titulo), m, topo);
+    autoTable(doc, {
+      startY: topo + 3,
+      head: [e.colunas.map((c) => limpar(c.titulo))],
+      body: e.linhas.map((l) => l.map(limpar)),
+      margin: { left: m, right: m, bottom: 14 },
+      styles: { font: "helvetica", fontSize: 8.5, cellPadding: 1.8, overflow: "linebreak", textColor: [30, 30, 30], lineColor: [225, 230, 227], lineWidth: 0.1 },
+      headStyles: { fillColor: VERDE, textColor: 255, fontStyle: "bold", fontSize: 8 },
+      alternateRowStyles: { fillColor: [249, 250, 249] },
+      columnStyles: Object.fromEntries(e.colunas.map((c, i) => [i, { halign: c.alinhar ?? "left", ...(c.largura ? { cellWidth: c.largura } : {}) }])),
+    });
+  }
+
   // Rodapé com numeração
   const total = doc.getNumberOfPages();
   for (let p = 1; p <= total; p++) {
     doc.setPage(p);
-    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...CINZA);
+    doc
+      .setFont("helvetica", "normal")
+      .setFontSize(7.5)
+      .setTextColor(...CINZA);
     doc.text(limpar("Paraíso Entulho · Locação de caçambas · Teresina-PI"), m, alt - 7);
     doc.text(`Página ${p} de ${total}`, larg - m, alt - 7, { align: "right" });
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ROTULO_TIPO, diasDeAtraso, ehTroca, statusPrazo, dinheiro, formatarData, type Movimento } from "@/lib/utils";
+import { ROTULO_TIPO, detalheCobranca, diasDeAtraso, ehTroca, statusPrazo, dinheiro, formatarData, type Movimento } from "@/lib/utils";
 import { Tag } from "@/components/ui";
 
 /** Lista plana das locações filtradas: tabela no computador e cartões no celular (e na impressão em tabela). */
@@ -36,6 +36,7 @@ export function ListaLocacoes({ lista, telefone }: { lista: Movimento[]; telefon
                   <td className="px-3 py-2">
                     <div className="font-semibold text-mata-950">{m.cliente}</div>
                     {telefone(m) && <div className="text-xs text-stone-500">{telefone(m)}</div>}
+                    {m.materiais.length > 0 && <div className="mt-0.5 text-xs text-stone-600">{detalheCobranca(m.caixa, m.valorCaixa, m.materiais, m.valor)}</div>}
                   </td>
                   <td className="max-w-[16rem] px-3 py-2 text-stone-600">{m.endereco || "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2">{formatarData(m.entrega)}</td>
@@ -92,6 +93,7 @@ export function ListaLocacoes({ lista, telefone }: { lista: Movimento[]; telefon
                   <div className={`font-bold ${atraso ? "text-red-700" : ""}`}>{atraso ? `${atraso} dia(s)` : "—"}</div>
                 </div>
               </div>
+              {m.materiais.length > 0 && <div className="mt-1.5 text-xs text-stone-600">{detalheCobranca(m.caixa, m.valorCaixa, m.materiais, m.valor)}</div>}
               {(m.saldo || m.recolhida_em) && (
                 <div className="mt-1.5 flex justify-between text-xs text-stone-600">
                   <span>{m.recolhida_em ? `Recolhida em ${formatarData(m.recolhida_em)}` : ""}</span>

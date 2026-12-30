@@ -1,6 +1,6 @@
 "use client";
 
-import { dinheiro, ehTroca, formatarData, linkWhatsApp } from "@/lib/utils";
+import { detalheCobranca, dinheiro, ehTroca, formatarData, linkWhatsApp, valorDaCaixa } from "@/lib/utils";
 import { Tag, Vazio, btn } from "@/components/ui";
 import type { Linha } from "./tipos";
 
@@ -45,6 +45,7 @@ export function ListaCobrancas({ linhas, inadimplente, onPagar }: { linhas: Linh
                 <div className="font-semibold">{x.f.pago > 0 ? `${dinheiro(x.f.pago)} de ${dinheiro(x.f.valor)}` : dinheiro(x.f.valor)}</div>
               </div>
             </div>
+            {x.materiais.length > 0 && <p className="mt-2 text-xs text-stone-600">{detalheCobranca(x.l.caixa_codigo, valorDaCaixa(x.l), x.materiais, x.f.valor)}</p>}
             <div className="mt-3 flex items-center justify-between gap-2">
               <div className="text-sm">
                 {x.f.saldo == null ? (
