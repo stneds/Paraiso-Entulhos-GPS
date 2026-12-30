@@ -1,4 +1,4 @@
-export type Pagina = "inicio" | "buscar" | "caixas" | "mapa" | "recolher" | "financeiro" | "relatorios" | "historico" | "dados" | "clientes" | "materiais" | "backup" | "usuarios";
+export type Pagina = "inicio" | "buscar" | "caixas" | "mapa" | "recolher" | "financeiro" | "relatorios" | "historico" | "clientes" | "materiais" | "backup" | "usuarios";
 
 export type Navegar = (p: Pagina, filtro?: string) => void;
 
@@ -10,7 +10,6 @@ export const ITENS: { id: Pagina; rotulo: string; icone: string }[] = [
   { id: "financeiro", rotulo: "Financeiro", icone: "$" },
   { id: "relatorios", rotulo: "Relatórios", icone: "▤" },
   { id: "historico", rotulo: "Histórico", icone: "◷" },
-  { id: "dados", rotulo: "Dados e backup", icone: "⇩" },
 ];
 
 export type ItemGrupo = {

@@ -9,7 +9,6 @@ import { MapaCaixas } from "@/modules/boxes/map/MapaCaixas";
 import { FinanceiroPage } from "@/modules/finance/FinanceiroPage";
 import { RelatoriosPage } from "@/modules/reports/RelatoriosPage";
 import { HistoricoPage } from "@/modules/history/HistoricoPage";
-import { DadosPage } from "@/modules/data/DadosPage";
 import { ClientesPage } from "@/modules/settings/clients/ClientesPage";
 import { MateriaisPage } from "@/modules/settings/materials/MateriaisPage";
 import { BackupPage } from "@/modules/settings/backup/BackupPage";
@@ -59,7 +58,6 @@ export function Sistema() {
     financeiro: <FinanceiroPage key={"f" + filtro} filtroInicial={filtro} />,
     relatorios: <RelatoriosPage />,
     historico: <HistoricoPage />,
-    dados: <DadosPage />,
     clientes: <ClientesPage />,
     materiais: <MateriaisPage />,
     usuarios: <UsuariosPage />,

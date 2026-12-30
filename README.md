@@ -79,13 +79,12 @@ src/
 │  ├─ finance/              Pendentes, inadimplentes, recebidos, planilha antiga, informar pagamento
 │  ├─ reports/              Página, lista de locações, detalhe, ordenação e janela do PDF
 │  ├─ history/              Histórico de alterações
-│  ├─ data/                 Pendências offline e cópia de segurança
 │  └─ settings/             clients/ (clientes), materials/ (materiais), backup/ e users/ (usuários)
 └─ lib/                     Dados e regras (sem tela)
    ├─ store.tsx             Estado, cache offline, fila de envio, tempo real, login diário
    ├─ types.ts              Tipos do domínio
    ├─ utils/                Funções por assunto: datas, texto, caixas, financeiro, contato, materiais,
-   │                        relatorio, arquivos (importe de "@/lib/utils")
+   │                        relatorio (importe de "@/lib/utils")
    ├─ backup.ts             Cópia de segurança em JSON (todas as tabelas de dados, em páginas)
    ├─ pdf.ts                Geração e compartilhamento de PDF
    ├─ supabase.ts, api.ts, senha.ts
@@ -138,7 +137,6 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
   (jsPDF, ~40 KB) seguindo os filtros, com botões para enviar no WhatsApp (menu de compartilhamento
   do celular), baixar ou abrir. Não há exportação para planilha.
 - **Histórico** – gerado no banco por triggers, com a conta autora.
-- **Dados e backup** – pendências offline e cópia de segurança completa (JSON).
 - **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
   opcionais; editar e excluir), **Materiais** (nome, unidade e preço; todos cadastram e editam, só o
   administrador desativa ou reativa; mudança de preço vai para o Histórico), **Backup** (só administrador e com internet: baixa um JSON com todas as
