@@ -65,9 +65,9 @@ export function Sistema() {
   }[pagina];
 
   return (
-    <div className="min-h-dvh lg:flex">
+    <div className="min-h-dvh">
       {/* Barra lateral (computador) */}
-      <aside className="nao-imprimir sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-mata-900 p-4 text-white lg:flex">
+      <aside className="nao-imprimir fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-mata-900 p-4 text-white lg:flex">
         <div className="mb-8 px-2 pt-2">
           <LogoComNome subtitulo="Gestão de locações" />
         </div>
@@ -99,7 +99,7 @@ export function Sistema() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-dvh min-w-0 flex-col lg:pl-64">
         {/* Topo (celular) */}
         <header className="nao-imprimir sticky top-0 z-30 flex items-center justify-between gap-3 bg-mata-900 px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] text-white lg:hidden">
           <LogoComNome compacto subtitulo={perfil?.nome} />
