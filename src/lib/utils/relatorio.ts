@@ -1,7 +1,8 @@
 // Relatórios: movimento das caixas, agrupamentos e status.
-import type { Cliente, Locacao, Recebimento, SituacaoFinanceira } from "@/lib/types";
+import type { Cliente, Locacao, Recebimento, SituacaoFinanceira, TipoLocacao } from "@/lib/types";
 import { chaveCliente, isNum, normalizar } from "./texto";
 import { dataLocal, hoje } from "./datas";
+import { ehTroca } from "./caixas";
 import { financeiroLocacao, nomeCliente } from "./financeiro";
 
 /** Uma locação (entrega → recolhimento) de uma caixa, com o financeiro dela. */
@@ -15,6 +16,7 @@ export interface Movimento {
   prazo: string | null;
   recolhida_em: string | null;
   situacao: string;
+  tipo: TipoLocacao;
   valor: number | null;
   pago: number;
   saldo: number | null;
@@ -29,6 +31,9 @@ export interface GrupoMovimento {
   movimentos: Movimento[];
   naRua: number;
   recolhidas: number;
+  /** Quantas das locações são trocas e quanto elas somam (já incluído em `valor`). */
+  trocas: number;
+  valorTrocas: number;
   valor: number;
   pago: number;
   saldo: number;
@@ -36,7 +41,9 @@ export interface GrupoMovimento {
 
 export const chaveCaixa = (s: string) => normalizar(s).replace(/\s+/g, " ").trim();
 
-export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes: Map<string, Cliente>, situacaoCaixa?: string): Movimento {
+/** Locação cancelada (lançada por engano) nunca existiu na rua: não vira movimento (null). */
+export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes: Map<string, Cliente>, situacaoCaixa?: string): Movimento | null {
+  if (l.status === "cancelada") return null;
   const f = financeiroLocacao(l, recebimentos);
   return {
     id: l.id,
@@ -48,6 +55,7 @@ export function paraMovimento(l: Locacao, recebimentos: Recebimento[], clientes:
     prazo: l.prazo,
     recolhida_em: l.recolhida_em,
     situacao: l.status === "ativa" ? (situacaoCaixa ?? "LOCADO") : "RECOLHIDA",
+    tipo: l.tipo ?? "locacao",
     valor: f.valor,
     pago: f.pago,
     saldo: f.saldo,
@@ -75,6 +83,8 @@ export function agrupar(lista: Movimento[], dim: Dimensao): GrupoMovimento[] {
         movimentos: [],
         naRua: 0,
         recolhidas: 0,
+        trocas: 0,
+        valorTrocas: 0,
         valor: 0,
         pago: 0,
         saldo: 0,
@@ -84,6 +94,10 @@ export function agrupar(lista: Movimento[], dim: Dimensao): GrupoMovimento[] {
     if (m.situacao === "RECOLHIDA") g.recolhidas++;
     else g.naRua++;
     if (isNum(m.valor)) g.valor += m.valor;
+    if (ehTroca(m)) {
+      g.trocas++;
+      g.valorTrocas += m.valor ?? 0;
+    }
     g.pago += m.pago;
     if (isNum(m.saldo)) g.saldo += m.saldo;
   }
@@ -99,6 +113,11 @@ export function diasComCliente(m: Pick<Movimento, "entrega" | "recolhida_em" | "
   if (!fim) return null;
   return Math.max(0, Math.round((Date.parse(fim + "T00:00:00Z") - Date.parse(m.entrega + "T00:00:00Z")) / 86400000));
 }
+
+export const TIPOS_RELATORIO = ["TODOS", "LOCACOES", "TROCAS"] as const;
+export type TipoRelatorio = (typeof TIPOS_RELATORIO)[number];
+export const ROTULO_TIPO_RELATORIO: Record<TipoRelatorio, string> = { TODOS: "Tudo", LOCACOES: "Só locações", TROCAS: "Só trocas" };
+export const casaTipo = (m: Pick<Movimento, "tipo">, t: TipoRelatorio) => t === "TODOS" || ehTroca(m) === (t === "TROCAS");
 
 export const STATUS_RELATORIO = ["TODOS", "COLETAR", "VENCIDO", "VENCE HOJE", "NO PRAZO", "SEM PRAZO", "RECOLHER", "RECOLHIDA", "RECOLHIDA COM ATRASO", "EM ABERTO"] as const;
 

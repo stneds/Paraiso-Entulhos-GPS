@@ -236,6 +236,8 @@ export function MapaCaixas() {
               onRecolher={async () => {
                 await confirmarRecolhimento(selecionada);
               }}
+              onTrocar={() => setJanela({ tipo: "trocar", caixa: selecionada })}
+              onCancelar={() => setJanela({ tipo: "cancelar", caixa: selecionada })}
             />
           ) : grupoSel ? null : noMapa.length ? (
             <Painel>

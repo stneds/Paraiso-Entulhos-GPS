@@ -3,8 +3,26 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import type { Caixa, CaixaRow, Cliente, FormaPagamento, Historico, Locacao, NovaLocacaoArgs, Operacao, Pagamento, Perfil, Recebimento, Situacao, Tabela } from "@/lib/types";
-import { uid } from "@/lib/utils";
+import type {
+  Caixa,
+  CaixaRow,
+  CancelarLocacaoArgs,
+  Cliente,
+  FormaPagamento,
+  Historico,
+  Locacao,
+  LocacaoComRecebimentos,
+  NovaLocacaoArgs,
+  Operacao,
+  Pagamento,
+  Perfil,
+  Recebimento,
+  Situacao,
+  Tabela,
+  TrocarCaixaArgs,
+} from "@/lib/types";
+import { estaDisponivel, podeTrocar, uid } from "@/lib/utils";
+import { useUI } from "@/components/ui";
 
 const CACHE_KEY = "paraiso-cache-v2";
 const FILA_KEY = "paraiso-fila-v1";
@@ -54,7 +72,10 @@ type PagamentoCampos = Omit<Pagamento, "id">;
 
 interface Store {
   caixas: Caixa[];
+  /** Locações em aberto (sem as canceladas). */
   locacoes: Locacao[];
+  /** Ids cancelados neste aparelho e ainda não enviados. */
+  canceladas: Set<string>;
   recebimentos: Recebimento[];
   clientes: Cliente[];
   clientesPorId: Map<string, Cliente>;
@@ -79,6 +100,10 @@ interface Store {
   novaLocacao(args: Omit<NovaLocacaoArgs, "id">): Promise<void>;
   editarLocacao(locacaoId: string, campos: CamposLocacao, opcoes?: { situacao?: "LOCADO" | "RECOLHER"; pagamento?: NovoRecebimento | null }): Promise<void>;
   recolher(caixaId: string): Promise<void>;
+  /** Troca a caixa do cliente. Falha se o servidor recusar; devolve false se ficou na fila para enviar depois. */
+  trocarCaixa(args: Omit<TrocarCaixaArgs, "id">): Promise<boolean>;
+  /** Desfaz uma locação lançada por engano. "anterior" é obrigatória para reabrir. Falha se o servidor recusar. */
+  cancelarLocacao(args: Omit<CancelarLocacaoArgs, "em">, anterior?: LocacaoComRecebimentos): Promise<void>;
   registrarRecebimento(locacaoId: string, r: NovoRecebimento, valorLocacao?: number): Promise<void>;
   excluirRecebimento(id: string): Promise<void>;
   salvarCliente(id: string | null, campos: CamposCliente): Promise<string>;
@@ -128,6 +153,71 @@ const op = (tabela: Tabela, tipo: OpTabela["tipo"], id: string, valores?: Record
 /** Traduz uma operação em transação para as mudanças equivalentes nas tabelas (para a tela responder na hora). */
 function expandir(o: Operacao, d: Dados): OpTabela[] {
   if (o.tipo !== "rpc") return [o];
+  if (o.rpc === "cancelar_locacao") {
+    const l = d.locacoes.find((x) => x.id === o.args.locacao_id);
+    const c = d.caixas.find((x) => x.locacao_id === o.args.locacao_id);
+    if (!l || !c || l.status !== "ativa") return [];
+    const ops: OpTabela[] = [op("locacoes", "update", l.id, { status: "cancelada", cancelada_em: o.args.em, cancelamento_motivo: o.args.motivo })];
+    if (o.args.destino === "disponivel" || !l.anterior_id) {
+      ops.push(op("caixas", "update", c.id, { situacao: "DISPONÍVEL", locacao_id: null, obs: null }));
+      return ops;
+    }
+    if (o.anterior && !d.locacoes.some((x) => x.id === l.anterior_id)) {
+      const { id, recebimentos, ...resto } = o.anterior;
+      ops.push(op("locacoes", "insert", id, resto));
+      for (const { id: rid, ...r } of recebimentos) ops.push(op("recebimentos", "insert", rid, r));
+    }
+    // Troca por outra caixa: a nova volta ao pátio e a anterior retorna para a caixa original.
+    const origem = l.tipo === "troca_outra" ? (d.locacoes.find((x) => x.id === l.anterior_id) ?? o.anterior)?.caixa_id : c.id;
+    if (!origem) return [];
+    if (origem !== c.id) ops.push(op("caixas", "update", c.id, { situacao: "DISPONÍVEL", locacao_id: null, obs: null }));
+    ops.push(
+      op("locacoes", "update", l.anterior_id, { status: "ativa", recolhida_em: null, encerrada_em: null }),
+      op("caixas", "update", origem, { situacao: l.anterior_situacao ?? "LOCADO", locacao_id: l.anterior_id, obs: null }),
+    );
+    return ops;
+  }
+  if (o.rpc === "trocar_caixa") {
+    const a = o.args;
+    const l = d.locacoes.find((x) => x.id === a.locacao_id);
+    const atual = d.caixas.find((x) => x.locacao_id === a.locacao_id);
+    const nova = d.caixas.find((x) => x.id === a.nova_caixa_id);
+    if (!l || !atual || !nova || l.status !== "ativa") return [];
+    const mesma = nova.id === atual.id;
+    // Outro aparelho pegou a caixa antes: o servidor vai recusar, então a tela não mostra a troca.
+    if (!mesma && !estaDisponivel(nova)) return [];
+    const ops: OpTabela[] = [
+      op("locacoes", "update", l.id, { status: "encerrada", recolhida_em: a.coletada_em, encerrada_em: o.em }),
+      op("locacoes", "insert", a.id, {
+        caixa_id: nova.id,
+        caixa_codigo: nova.codigo,
+        cliente_id: l.cliente_id,
+        cliente: l.cliente,
+        endereco: l.endereco,
+        gps_lat: l.gps_lat,
+        gps_lng: l.gps_lng,
+        gps_precisao: l.gps_precisao,
+        gps_em: l.gps_em,
+        entrega: a.entrega,
+        prazo: a.prazo,
+        valor: a.valor,
+        obs: a.obs,
+        status: "ativa",
+        recolhida_em: null,
+        encerrada_em: null,
+        tipo: mesma ? "troca_mesma" : "troca_outra",
+        anterior_id: l.id,
+        anterior_situacao: atual.situacao,
+      }),
+    ];
+    if (!mesma) ops.push(op("caixas", "update", atual.id, { situacao: "DISPONÍVEL", locacao_id: null, obs: null }));
+    ops.push(op("caixas", "update", nova.id, { situacao: "LOCADO", locacao_id: a.id, obs: null }));
+    if (a.pagamento) {
+      const { id, ...resto } = a.pagamento;
+      ops.push(op("recebimentos", "insert", id, { ...resto, locacao_id: a.id }));
+    }
+    return ops;
+  }
   const caixa = d.caixas.find((c) => c.id === o.args.caixa_id);
   if (!caixa) return [];
   if (o.rpc === "recolher_caixa") {
@@ -137,8 +227,8 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
   }
   const a = o.args;
   const ops: OpTabela[] = [];
-  if (caixa.locacao_id && a.recolher_anterior)
-    ops.push(op("locacoes", "update", caixa.locacao_id, { status: "encerrada", recolhida_em: a.recolhida_em ?? o.em, encerrada_em: o.em }));
+  const recolhe = !!caixa.locacao_id && !!a.recolher_anterior;
+  if (caixa.locacao_id && recolhe) ops.push(op("locacoes", "update", caixa.locacao_id, { status: "encerrada", recolhida_em: a.recolhida_em ?? o.em, encerrada_em: o.em }));
   const cliente = d.clientes.find((c) => c.id === a.cliente_id);
   ops.push(
     op("locacoes", "insert", a.id, {
@@ -158,6 +248,9 @@ function expandir(o: Operacao, d: Dados): OpTabela[] {
       status: "ativa",
       recolhida_em: null,
       encerrada_em: null,
+      tipo: "locacao",
+      anterior_id: recolhe ? caixa.locacao_id : null,
+      anterior_situacao: recolhe ? caixa.situacao : null,
     }),
     op("caixas", "update", caixa.id, { situacao: a.situacao, locacao_id: a.id, obs: null }),
   );
@@ -207,6 +300,8 @@ function mensagemErro(msg: string): string {
   if (/clientes_nome_unico/i.test(msg)) return "Já existe um cliente com esse nome.";
   if (/duplicate key/i.test(msg)) return "Registro duplicado.";
   if (/prazo_apos_entrega/i.test(msg)) return "O prazo não pode ser anterior à entrega.";
+  if (/cancelar_locacao.*schema cache/i.test(msg)) return "O banco ainda não foi atualizado para cancelar lançamentos (migração 008).";
+  if (/trocar_caixa.*schema cache/i.test(msg)) return "O banco ainda não foi atualizado para trocar caixas (migração 009).";
   if (/row-level security|permission denied/i.test(msg)) return "Sua conta não tem permissão para esta ação.";
   return msg;
 }
@@ -221,11 +316,7 @@ async function enviar(o: Operacao) {
   } else {
     const db = sb.from(o.tabela);
     ({ error } =
-      o.tipo === "delete"
-        ? await db.delete().eq("id", o.id)
-        : o.tipo === "insert"
-          ? await db.upsert({ id: o.id, ...o.valores })
-          : await db.update(o.valores!).eq("id", o.id));
+      o.tipo === "delete" ? await db.delete().eq("id", o.id) : o.tipo === "insert" ? await db.upsert({ id: o.id, ...o.valores }) : await db.update(o.valores!).eq("id", o.id));
   }
   if (error) {
     if (erroDeRede(error.message)) throw new ErroRede(error.message);
@@ -237,6 +328,7 @@ const CAMPOS_CAIXA = "id,codigo,situacao,obs,locacao_id,atualizado_em";
 
 // ---------------------------------------------------------------------
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const { aviso } = useUI();
   const [pronto, setPronto] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [perfil, setPerfil] = useState<Perfil | null>(null);
@@ -248,7 +340,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [erroSync, setErroSync] = useState("");
   const [ultimaAtualizacao, setUltimaAtualizacao] = useState<string | null>(null);
   const filaRef = useRef<Operacao[]>([]);
-  const syncRef = useRef(false);
+  const syncRef = useRef<Promise<void> | null>(null);
+  /** Motivo das operações recusadas pelo servidor, para quem as pediu poder avisar. */
+  const recusadasRef = useRef(new Map<string, string>());
 
   const setFila = useCallback((f: Operacao[]) => {
     filaRef.current = f;
@@ -264,6 +358,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [dados]);
 
   const clientesPorId = useMemo(() => new Map(dados.clientes.map((c) => [c.id, c])), [dados.clientes]);
+
+  // Canceladas (na fila offline) saem de todas as telas; as já enviadas nem são carregadas.
+  const locacoes = useMemo(() => dados.locacoes.filter((l) => l.status !== "cancelada"), [dados.locacoes]);
+  const canceladas = useMemo(() => new Set(dados.locacoes.filter((l) => l.status === "cancelada").map((l) => l.id)), [dados.locacoes]);
 
   // Caixa + locação atual, no formato que as telas usam.
   const caixas = useMemo<Caixa[]>(() => {
@@ -300,14 +398,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const erro = c.error || l.error || r.error || cl.error || p.error || h.error;
     if (erro) {
       if (erroDeRede(erro.message)) throw new ErroRede(erro.message);
-      if (/does not exist|schema cache/i.test(erro.message))
-        throw new Error("O banco ainda não foi atualizado para esta versão do app (migração 006).");
+      if (/does not exist|schema cache/i.test(erro.message)) throw new Error("O banco ainda não foi atualizado para esta versão do app (migração 006).");
       throw new Error(erro.message);
     }
     const novo: Dados = {
       caixas: (c.data as CaixaRow[]).sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true })),
       locacoes: (l.data as Locacao[]).map((x) => ({ ...x, valor: x.valor == null ? null : Number(x.valor) })),
-      recebimentos: (r.data as (Recebimento & { locacoes?: unknown })[]).map((x) => ({ id: x.id, locacao_id: x.locacao_id, data: x.data, valor: Number(x.valor), forma: x.forma, obs: x.obs })),
+      recebimentos: (r.data as (Recebimento & { locacoes?: unknown })[]).map((x) => ({
+        id: x.id,
+        locacao_id: x.locacao_id,
+        data: x.data,
+        valor: Number(x.valor),
+        forma: x.forma,
+        obs: x.obs,
+      })),
       clientes: cl.data as Cliente[],
       pagamentos: p.data as Pagamento[],
     };
@@ -320,10 +424,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     gravarJSON(CACHE_KEY, { ...cache, ...novo, historico: h.data, ultimaAtualizacao: agora });
   }, []);
 
-  const sincronizar = useCallback(async () => {
-    if (syncRef.current) return;
-    syncRef.current = true;
+  const executarSync = useCallback(async () => {
     setSincronizando(true);
+    let recusa = "";
     try {
       const { data } = await supabase().auth.getSession();
       if (!data.session) {
@@ -339,33 +442,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (e instanceof ErroRede) throw e;
           // Rejeitada pelo servidor: sai da fila para não travar as demais.
           setFila(resto);
-          setErroSync(`Alteração recusada: ${(e as Error).message}`);
+          recusa = `Alteração recusada: ${(e as Error).message}`;
+          recusadasRef.current.set(primeira.uid, (e as Error).message);
+          aviso(recusa);
           continue;
         }
         setFila(resto);
       }
       await carregar();
-      setErroSync("");
+      setErroSync(recusa);
     } catch (e) {
       if (e instanceof ErroRede) {
         setOnline(false);
         setErroSync("Sem conexão. As alterações ficam salvas no celular.");
       } else setErroSync((e as Error).message);
     } finally {
-      syncRef.current = false;
       setSincronizando(false);
     }
-  }, [carregar, setFila]);
+  }, [carregar, setFila, aviso]);
+
+  /** Uma sincronização por vez: quem chama durante uma delas espera a mesma terminar. */
+  const sincronizar = useCallback(() => {
+    syncRef.current ??= executarSync().finally(() => {
+      syncRef.current = null;
+    });
+    return syncRef.current;
+  }, [executarSync]);
 
   const carregarPerfil = useCallback(async (s: Session) => {
     const { data, error } = await supabase().from("perfis").select("*").eq("user_id", s.user.id).maybeSingle();
     const cache = lerJSON<{ perfil?: Perfil }>(CACHE_KEY, {});
     // Se a leitura falhar, mantém o perfil já conhecido em vez de rebaixar a conta.
     if (error && cache.perfil?.user_id === s.user.id) return;
-    const p: Perfil =
-      !error && data
-        ? (data as Perfil)
-        : { user_id: s.user.id, nome: s.user.email?.split("@")[0] ?? "Usuário", papel: "operador" };
+    const p: Perfil = !error && data ? (data as Perfil) : { user_id: s.user.id, nome: s.user.email?.split("@")[0] ?? "Usuário", papel: "operador" };
     setPerfil(p);
     gravarJSON(CACHE_KEY, { ...cache, perfil: p });
   }, []);
@@ -490,8 +599,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const executar = useCallback(
     async (ops: Operacao[]) => {
       setFila([...filaRef.current, ...ops]);
-      if (navigator.onLine) await sincronizar();
-      else setOnline(false);
+      if (navigator.onLine) {
+        // Se já havia uma sincronização em curso, ela pode ter passado do envio da fila: espera e envia.
+        await syncRef.current;
+        await sincronizar();
+      } else setOnline(false);
     },
     [setFila, sincronizar],
   );
@@ -523,6 +635,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const recolher = useCallback(
     (caixaId: string) => executar([{ uid: uid(), tipo: "rpc", rpc: "recolher_caixa", args: { caixa_id: caixaId, em: new Date().toISOString() }, em: new Date().toISOString() }]),
+    [executar],
+  );
+
+  const trocarCaixa: Store["trocarCaixa"] = useCallback(
+    async (args) => {
+      const d = dadosRef.current;
+      const l = d.locacoes.find((x) => x.id === args.locacao_id);
+      const atual = d.caixas.find((c) => c.locacao_id === args.locacao_id);
+      const nova = d.caixas.find((c) => c.id === args.nova_caixa_id);
+      if (!l || l.status !== "ativa" || !atual || !podeTrocar(atual)) throw new Error("Só a locação atual da caixa pode ser trocada. Esta já foi recolhida, trocada ou cancelada.");
+      if (!nova) throw new Error("Escolha a caixa que vai ficar com o cliente.");
+      if (nova.id !== atual.id && !estaDisponivel(nova)) throw new Error(`A ${nova.codigo} não está mais disponível. Escolha outra caixa.`);
+      const o: Operacao = { uid: uid(), tipo: "rpc", rpc: "trocar_caixa", args: { ...args, id: uid() }, em: new Date().toISOString() };
+      await executar([o]);
+      const recusa = recusadasRef.current.get(o.uid);
+      if (recusa) throw new Error(recusa);
+      return !filaRef.current.some((x) => x.uid === o.uid);
+    },
+    [executar],
+  );
+
+  const cancelarLocacao: Store["cancelarLocacao"] = useCallback(
+    async (args, anterior) => {
+      const d = dadosRef.current;
+      const l = d.locacoes.find((x) => x.id === args.locacao_id);
+      if (!l || l.status !== "ativa" || !d.caixas.some((c) => c.locacao_id === l.id))
+        throw new Error("Só a locação atual da caixa pode ser cancelada. Esta já foi recolhida ou cancelada.");
+      if (d.recebimentos.some((r) => r.locacao_id === l.id)) throw new Error("Esta locação tem pagamento registrado. Remova o pagamento antes de cancelar o lançamento.");
+      if (args.destino === "reabrir" && (!anterior || anterior.id !== l.anterior_id)) throw new Error("Não foi possível carregar a locação anterior.");
+      const em = new Date().toISOString();
+      const o: Operacao = { uid: uid(), tipo: "rpc", rpc: "cancelar_locacao", args: { ...args, em }, em, ...(args.destino === "reabrir" ? { anterior } : {}) };
+      await executar([o]);
+      const recusa = recusadasRef.current.get(o.uid);
+      if (recusa) throw new Error(recusa);
+    },
     [executar],
   );
 
@@ -593,7 +740,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const valor: Store = {
     caixas,
-    locacoes: dados.locacoes,
+    locacoes,
+    canceladas,
     recebimentos: dados.recebimentos,
     clientes: dados.clientes,
     clientesPorId,
@@ -618,6 +766,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     novaLocacao,
     editarLocacao,
     recolher,
+    trocarCaixa,
+    cancelarLocacao,
     registrarRecebimento,
     excluirRecebimento,
     salvarCliente,
@@ -634,15 +784,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------------
 // Consultas sob demanda (relatórios e recebimentos do período)
 // ---------------------------------------------------------------------
-export type LocacaoComRecebimentos = Locacao & { recebimentos: Recebimento[] };
+const COM_RECEBIMENTOS = "*, recebimentos(id, locacao_id, data, valor, forma, obs)";
+const numerosLocacao = (l: LocacaoComRecebimentos): LocacaoComRecebimentos => ({
+  ...l,
+  valor: l.valor == null ? null : Number(l.valor),
+  recebimentos: (l.recebimentos ?? []).map((r) => ({ ...r, valor: Number(r.valor) })),
+});
 
-/** Locações com entrega no período (ou todas), com os recebimentos de cada uma. */
+/** Uma locação pelo id, mesmo encerrada e quitada (que o app não mantém carregada). */
+export async function buscarLocacao(id: string): Promise<LocacaoComRecebimentos | null> {
+  const { data, error } = await supabase().from("locacoes").select(COM_RECEBIMENTOS).eq("id", id).maybeSingle();
+  if (error) throw new Error(erroDeRede(error.message) ? "Sem conexão para buscar a locação anterior." : error.message);
+  return data ? numerosLocacao(data as LocacaoComRecebimentos) : null;
+}
+
+/** Locações com entrega no período (ou todas, inclusive as canceladas), com os recebimentos de cada uma. */
 export async function buscarLocacoes(de?: string, ate?: string): Promise<LocacaoComRecebimentos[]> {
   const todas: LocacaoComRecebimentos[] = [];
   for (let inicio = 0; ; inicio += 1000) {
     let q = supabase()
       .from("locacoes")
-      .select("*, recebimentos(id, locacao_id, data, valor, forma, obs)")
+      .select(COM_RECEBIMENTOS)
       .order("entrega", { ascending: false })
       .order("id")
       .range(inicio, inicio + 999);
@@ -650,24 +812,20 @@ export async function buscarLocacoes(de?: string, ate?: string): Promise<Locacao
     if (ate) q = q.lte("entrega", ate);
     const { data, error } = await q;
     if (error) throw new Error(erroDeRede(error.message) ? "Sem conexão para buscar o período." : error.message);
-    const lote = (data as LocacaoComRecebimentos[]).map((l) => ({
-      ...l,
-      valor: l.valor == null ? null : Number(l.valor),
-      recebimentos: (l.recebimentos ?? []).map((r) => ({ ...r, valor: Number(r.valor) })),
-    }));
+    const lote = (data as LocacaoComRecebimentos[]).map(numerosLocacao);
     todas.push(...lote);
     if (lote.length < 1000 || todas.length >= 20000) break;
   }
   return todas;
 }
 
-export type RecebimentoComLocacao = Recebimento & { locacoes: Pick<Locacao, "caixa_codigo" | "cliente" | "cliente_id" | "entrega"> | null };
+export type RecebimentoComLocacao = Recebimento & { locacoes: Pick<Locacao, "caixa_codigo" | "cliente" | "cliente_id" | "entrega" | "tipo"> | null };
 
 /** Recebimentos com data de pagamento no período. */
 export async function buscarRecebimentos(de: string, ate: string): Promise<RecebimentoComLocacao[]> {
   const { data, error } = await supabase()
     .from("recebimentos")
-    .select("*, locacoes(caixa_codigo, cliente, cliente_id, entrega)")
+    .select("*, locacoes(caixa_codigo, cliente, cliente_id, entrega, tipo)")
     .gte("data", de)
     .lte("data", ate)
     .order("data", { ascending: false })

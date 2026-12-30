@@ -1,6 +1,6 @@
 "use client";
 
-import { diasDeAtraso, statusPrazo, dinheiro, formatarData, type Movimento } from "@/lib/utils";
+import { ROTULO_TIPO, diasDeAtraso, ehTroca, statusPrazo, dinheiro, formatarData, type Movimento } from "@/lib/utils";
 import { Tag } from "@/components/ui";
 
 /** Lista plana das locações filtradas: tabela no computador e cartões no celular (e na impressão em tabela). */
@@ -15,6 +15,7 @@ export function ListaLocacoes({ lista, telefone }: { lista: Movimento[]; telefon
           <thead className="bg-mata-50 text-[11px] uppercase tracking-wide text-mata-800">
             <tr>
               <th className="px-3 py-2">Caixa</th>
+              <th className="px-3 py-2">Tipo</th>
               <th className="px-3 py-2">Cliente</th>
               <th className="px-3 py-2">Endereço</th>
               <th className="px-3 py-2">Entrega</th>
@@ -31,6 +32,7 @@ export function ListaLocacoes({ lista, telefone }: { lista: Movimento[]; telefon
               return (
                 <tr key={m.id} className="break-inside-avoid align-top">
                   <td className="whitespace-nowrap px-3 py-2 font-semibold capitalize text-mata-950">{m.caixa}</td>
+                  <td className="px-3 py-2 text-stone-600">{ROTULO_TIPO[m.tipo]}</td>
                   <td className="px-3 py-2">
                     <div className="font-semibold text-mata-950">{m.cliente}</div>
                     {telefone(m) && <div className="text-xs text-stone-500">{telefone(m)}</div>}
@@ -68,9 +70,11 @@ export function ListaLocacoes({ lista, telefone }: { lista: Movimento[]; telefon
                   <div className="text-sm font-semibold text-mata-900">{m.cliente}</div>
                   {telefone(m) && <div className="text-xs text-stone-500">{telefone(m)}</div>}
                   <div className="text-xs text-stone-600">{m.endereco || "Sem endereço"}</div>
+                  <div className="text-xs text-stone-500">{ROTULO_TIPO[m.tipo]}</div>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <Tag valor={statusPrazo(m)} />
+                  {ehTroca(m) && <Tag valor="Troca" />}
                   {m.situacao === "RECOLHER" && <Tag valor="RECOLHER" />}
                 </div>
               </div>

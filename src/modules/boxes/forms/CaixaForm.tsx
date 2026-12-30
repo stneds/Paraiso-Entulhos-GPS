@@ -6,6 +6,8 @@ import type { Caixa, Situacao } from "@/lib/types";
 import { mesmaCaixa, normalizarCodigo } from "@/lib/utils";
 import { Modal, btn, campo, useUI } from "@/components/ui";
 import { LocacaoForm } from "./LocacaoForm";
+import { CancelarLocacao } from "./CancelarLocacao";
+import { TrocarCaixa } from "./TrocarCaixa";
 
 /** Cadastro de caixa: só a identificação. A caixa nasce DISPONÍVEL. */
 export function NovaCaixa({ onFechar }: { onFechar: () => void }) {
@@ -145,12 +147,15 @@ export function EditarCaixa({ caixa, onFechar }: { caixa: Caixa; onFechar: () =>
   );
 }
 
-export type AberturaCaixa = { tipo: "nova" } | { tipo: "editar"; caixa: Caixa } | { tipo: "locacao"; caixa: Caixa; editar?: boolean };
+export type AberturaCaixa =
+  { tipo: "nova" } | { tipo: "editar"; caixa: Caixa } | { tipo: "locacao"; caixa: Caixa; editar?: boolean } | { tipo: "trocar"; caixa: Caixa } | { tipo: "cancelar"; caixa: Caixa };
 
-/** Abre a janela certa: cadastro, edição da caixa ou locação (nova / editar). */
+/** Abre a janela certa: cadastro, edição da caixa, locação (nova / editar), troca ou cancelamento do lançamento. */
 export function JanelaCaixa({ abertura, onFechar }: { abertura: AberturaCaixa; onFechar: () => void }) {
   if (abertura.tipo === "nova") return <NovaCaixa onFechar={onFechar} />;
   if (abertura.tipo === "locacao") return <LocacaoForm caixa={abertura.caixa} editar={abertura.editar} onFechar={onFechar} />;
+  if (abertura.tipo === "trocar") return <TrocarCaixa caixa={abertura.caixa} onFechar={onFechar} />;
+  if (abertura.tipo === "cancelar") return <CancelarLocacao caixa={abertura.caixa} onVoltar={onFechar} onConcluido={onFechar} />;
   // Caixa na rua: "Editar" mexe na locação atual.
   if (abertura.caixa.locacao) return <LocacaoForm caixa={abertura.caixa} editar onFechar={onFechar} />;
   return <EditarCaixa caixa={abertura.caixa} onFechar={onFechar} />;

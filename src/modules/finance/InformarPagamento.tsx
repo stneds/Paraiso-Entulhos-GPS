@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useStore } from "@/lib/store";
 import type { FormaPagamento } from "@/lib/types";
 import { FORMAS_PAGAMENTO } from "@/lib/types";
-import { dinheiro, formatarData, hoje } from "@/lib/utils";
-import { Modal, btn, campo, useUI } from "@/components/ui";
+import { dinheiro, ehTroca, formatarData, hoje } from "@/lib/utils";
+import { Modal, Tag, btn, campo, useUI } from "@/components/ui";
 import type { Linha } from "./tipos";
 
 export function InformarPagamento({ linha, onFechar }: { linha: Linha; onFechar: () => void }) {
@@ -49,7 +49,10 @@ export function InformarPagamento({ linha, onFechar }: { linha: Linha; onFechar:
     <Modal aberto titulo="Informar pagamento" onFechar={onFechar}>
       <form onSubmit={salvar} className="grid grid-cols-2 gap-3" noValidate>
         <div className="col-span-2 rounded-xl bg-mata-50 p-3 text-sm">
-          <div className="font-bold text-mata-950">{linha.cliente}</div>
+          <div className="flex items-start justify-between gap-2 font-bold text-mata-950">
+            {linha.cliente}
+            {ehTroca(linha.l) && <Tag valor="Troca" />}
+          </div>
           <div className="capitalize text-stone-600">
             {linha.l.caixa_codigo} · entregue em {formatarData(linha.l.entrega)}
             {linha.l.recolhida_em && ` · coletada em ${formatarData(linha.l.recolhida_em)}`}

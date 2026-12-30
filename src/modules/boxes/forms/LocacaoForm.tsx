@@ -7,9 +7,10 @@ import { FORMAS_PAGAMENTO } from "@/lib/types";
 import { dinheiro, financeiroLocacao, formatarData, hoje, somarDias } from "@/lib/utils";
 import { Modal, Tag, btn, campo, useUI } from "@/components/ui";
 import { ClienteSelect } from "@/components/forms/ClienteSelect";
+import { CancelarLocacao } from "./CancelarLocacao";
 import { MapaSeletor, type Ponto } from "@/components/map/MapaSeletor";
 
-const PRAZO_PADRAO_DIAS = 7;
+export const PRAZO_PADRAO_DIAS = 7;
 
 /**
  * Formulário de locação:
@@ -18,7 +19,7 @@ const PRAZO_PADRAO_DIAS = 7;
  *  - editar a locação atual.
  */
 export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?: boolean; onFechar: () => void }) {
-  const { clientes, recebimentos, novaLocacao, editarLocacao, excluirRecebimento, perfil } = useStore();
+  const { clientes, clientesPorId, recebimentos, novaLocacao, editarLocacao, excluirRecebimento, perfil } = useStore();
   const { aviso, confirmar } = useUI();
   const atual = caixa.locacao;
   const emEdicao = !!editar && !!atual;
@@ -41,6 +42,7 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
   const [erro, setErro] = useState("");
   const [tentou, setTentou] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -93,6 +95,15 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
         ...gps,
       };
 
+      if (
+        recolherAntes &&
+        !(await confirmar(<ResumoLancamento caixa={caixa} cliente={clientesPorId.get(f.cliente_id)?.nome ?? "Cliente não informado"} endereco={comuns.endereco} />, {
+          confirmar: "Recolher e lançar",
+          voltar: "Voltar",
+        }))
+      )
+        return;
+
       setSalvando(true);
       if (emEdicao) {
         await editarLocacao(atual.id, comuns, {
@@ -139,166 +150,197 @@ export function LocacaoForm({ caixa, editar, onFechar }: { caixa: Caixa; editar?
   const finAtual = emEdicao ? financeiroLocacao(atual, recebimentos) : null;
 
   return (
-    <Modal aberto titulo={titulo} onFechar={onFechar}>
-      <form onSubmit={salvar} className="space-y-4" noValidate>
-        {recolherAntes && atual && (
-          <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <div className="font-bold">A locação atual será recolhida agora</div>
-            <div className="mt-0.5">
-              {caixa.cliente} · {caixa.endereco || "sem endereço"}
-            </div>
-            <div className="mt-1 text-xs">Se ainda houver valor a receber dela, ela continua no Financeiro como inadimplente.</div>
-          </div>
-        )}
-
-        <Secao titulo="Identificação da caixa">
-          <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Caixa">
-              <div className={`${campo} bg-stone-50 font-bold capitalize`}>{caixa.codigo}</div>
-            </Campo>
-            <Campo rotulo="Situação">
-              <select className={campo} value={f.situacao} onChange={set("situacao")}>
-                <option value="LOCADO">LOCADO</option>
-                <option value="RECOLHER">RECOLHER</option>
-              </select>
-            </Campo>
-          </div>
-        </Secao>
-
-        <Secao titulo="Datas">
-          <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Data de entrega *">
-              <input className={`${campo} ${tentou && !f.entrega ? "border-red-300" : ""}`} type="date" value={f.entrega} onChange={set("entrega")} />
-            </Campo>
-            <Campo rotulo="Prazo final">
-              <input className={campo} type="date" value={f.prazo} onChange={set("prazo")} min={f.entrega || undefined} />
-            </Campo>
-          </div>
-          {f.entrega && (
-            <button
-              type="button"
-              className="mt-1.5 text-xs font-semibold text-mata-700"
-              onClick={() =>
-                setF((x) => ({
-                  ...x,
-                  prazo: somarDias(x.entrega, PRAZO_PADRAO_DIAS),
-                }))
-              }
-            >
-              Prazo = entrega + {PRAZO_PADRAO_DIAS} dias
-            </button>
-          )}
-        </Secao>
-
-        <Secao titulo="Cliente">
-          <div className="space-y-3">
-            <Campo rotulo="Cliente *" div>
-              <ClienteSelect clientes={clientes} valor={f.cliente_id} onChange={(id) => setF((x) => ({ ...x, cliente_id: id }))} invalido={tentou && !f.cliente_id} />
-            </Campo>
-            <Campo rotulo="Endereço de entrega">
-              <input className={campo} value={f.endereco} onChange={set("endereco")} autoCapitalize="characters" placeholder="Rua, número, bairro" />
-            </Campo>
-          </div>
-        </Secao>
-
-        <Secao titulo="Local da entrega no mapa">
-          <MapaSeletor
-            ponto={ponto}
-            endereco={f.endereco}
-            onChange={(p) => {
-              setPonto(p);
-              setPontoAlterado(true);
-            }}
-          />
-        </Secao>
-
-        <Secao titulo="Pagamento">
-          <Campo rotulo="Valor da caixa (R$)">
-            <input className={campo} type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={f.valor} onChange={set("valor")} />
-          </Campo>
-
-          {emEdicao && pagos.length > 0 && (
-            <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-mata-100">
-              <div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">
-                <span>Pagamentos registrados</span>
-                {finAtual && <Tag valor={finAtual.situacao} />}
+    <>
+      <Modal aberto titulo={titulo} onFechar={cancelando ? () => setCancelando(false) : onFechar}>
+        <form onSubmit={salvar} className="space-y-4" noValidate>
+          {recolherAntes && atual && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="font-bold">A locação atual será recolhida agora</div>
+              <div className="mt-0.5">
+                {caixa.cliente} · {caixa.endereco || "sem endereço"}
               </div>
-              <ul className="divide-y divide-stone-100 text-sm">
-                {pagos.map((r) => (
-                  <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">
-                    <span>
-                      {formatarData(r.data)} · {r.forma}
-                    </span>
-                    <span className="flex items-center gap-2 font-semibold tabular-nums">
-                      {dinheiro(r.valor)}
-                      {perfil?.papel === "admin" && (
-                        <button type="button" className="text-xs font-semibold text-red-700" onClick={() => removerPagamento(r.id, r.valor)} aria-label="Remover pagamento">
-                          ✕
-                        </button>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="mt-1 text-xs">Se ainda houver valor a receber dela, ela continua no Financeiro como inadimplente.</div>
             </div>
           )}
 
-          <div className="mt-3 text-xs font-bold text-mata-800">{emEdicao && pagos.length ? "Registrar novo pagamento" : "Pagamento recebido"}</div>
-          <p className="mb-2 text-xs text-stone-500">Deixe em branco se o cliente vai pagar depois. A locação fica pendente no Financeiro.</p>
-          <div className="grid grid-cols-2 gap-3">
-            <Campo rotulo="Data do pagamento">
-              <input className={campo} type="date" value={f.pagData} onChange={set("pagData")} max={hoje()} />
-            </Campo>
-            <Campo rotulo="Valor pago (R$)">
-              <input
-                className={campo}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                placeholder="0,00"
-                value={f.pagValor}
-                onChange={(e) =>
+          <Secao titulo="Identificação da caixa">
+            <div className="grid grid-cols-2 gap-3">
+              <Campo rotulo="Caixa">
+                <div className={`${campo} bg-stone-50 font-bold capitalize`}>{caixa.codigo}</div>
+              </Campo>
+              <Campo rotulo="Situação">
+                <select className={campo} value={f.situacao} onChange={set("situacao")}>
+                  <option value="LOCADO">LOCADO</option>
+                  <option value="RECOLHER">RECOLHER</option>
+                </select>
+              </Campo>
+            </div>
+          </Secao>
+
+          <Secao titulo="Datas">
+            <div className="grid grid-cols-2 gap-3">
+              <Campo rotulo="Data de entrega *">
+                <input className={`${campo} ${tentou && !f.entrega ? "border-red-300" : ""}`} type="date" value={f.entrega} onChange={set("entrega")} />
+              </Campo>
+              <Campo rotulo="Prazo final">
+                <input className={campo} type="date" value={f.prazo} onChange={set("prazo")} min={f.entrega || undefined} />
+              </Campo>
+            </div>
+            {f.entrega && (
+              <button
+                type="button"
+                className="mt-1.5 text-xs font-semibold text-mata-700"
+                onClick={() =>
                   setF((x) => ({
                     ...x,
-                    pagValor: e.target.value,
-                    pagData: x.pagData || (e.target.value ? hoje() : ""),
+                    prazo: somarDias(x.entrega, PRAZO_PADRAO_DIAS),
                   }))
                 }
-              />
-            </Campo>
-            <Campo rotulo="Forma de pagamento" cheio>
-              <select className={campo} value={f.pagForma} onChange={set("pagForma")}>
-                <option value="">Selecione…</option>
-                {FORMAS_PAGAMENTO.map((fp) => (
-                  <option key={fp}>{fp}</option>
-                ))}
-              </select>
-            </Campo>
-          </div>
-          {valorNum != null && (
-            <div className="mt-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-mata-100">
-              Saldo a receber: <strong className={`tabular-nums ${saldoPrevisto ? "text-red-700" : "text-emerald-700"}`}>{dinheiro(saldoPrevisto)}</strong>
+              >
+                Prazo = entrega + {PRAZO_PADRAO_DIAS} dias
+              </button>
+            )}
+          </Secao>
+
+          <Secao titulo="Cliente">
+            <div className="space-y-3">
+              <Campo rotulo="Cliente *" div>
+                <ClienteSelect clientes={clientes} valor={f.cliente_id} onChange={(id) => setF((x) => ({ ...x, cliente_id: id }))} invalido={tentou && !f.cliente_id} />
+              </Campo>
+              <Campo rotulo="Endereço de entrega">
+                <input className={campo} value={f.endereco} onChange={set("endereco")} autoCapitalize="characters" placeholder="Rua, número, bairro" />
+              </Campo>
             </div>
-          )}
-        </Secao>
+          </Secao>
 
-        <Campo rotulo="Observações">
-          <textarea className={`${campo} min-h-16`} value={f.obs} onChange={set("obs")} />
-        </Campo>
+          <Secao titulo="Local da entrega no mapa">
+            <MapaSeletor
+              ponto={ponto}
+              endereco={f.endereco}
+              onChange={(p) => {
+                setPonto(p);
+                setPontoAlterado(true);
+              }}
+            />
+          </Secao>
 
-        {erro && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
+          <Secao titulo="Pagamento">
+            <Campo rotulo="Valor da caixa (R$)">
+              <input className={campo} type="number" inputMode="decimal" min="0" step="0.01" placeholder="0,00" value={f.valor} onChange={set("valor")} />
+            </Campo>
 
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={`${btn.secundario} ml-auto flex-1 sm:flex-none`} onClick={onFechar}>
-            Cancelar
-          </button>
-          <button className={`${btn.primario} flex-1 sm:flex-none`} disabled={salvando}>
-            {salvando ? "Salvando…" : emEdicao ? "Salvar alterações" : "Lançar locação"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+            {emEdicao && pagos.length > 0 && (
+              <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-mata-100">
+                <div className="mb-1 flex items-center justify-between text-xs font-semibold text-stone-500">
+                  <span>Pagamentos registrados</span>
+                  {finAtual && <Tag valor={finAtual.situacao} />}
+                </div>
+                <ul className="divide-y divide-stone-100 text-sm">
+                  {pagos.map((r) => (
+                    <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">
+                      <span>
+                        {formatarData(r.data)} · {r.forma}
+                      </span>
+                      <span className="flex items-center gap-2 font-semibold tabular-nums">
+                        {dinheiro(r.valor)}
+                        {perfil?.papel === "admin" && (
+                          <button type="button" className="text-xs font-semibold text-red-700" onClick={() => removerPagamento(r.id, r.valor)} aria-label="Remover pagamento">
+                            ✕
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="mt-3 text-xs font-bold text-mata-800">{emEdicao && pagos.length ? "Registrar novo pagamento" : "Pagamento recebido"}</div>
+            <p className="mb-2 text-xs text-stone-500">Deixe em branco se o cliente vai pagar depois. A locação fica pendente no Financeiro.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo rotulo="Data do pagamento">
+                <input className={campo} type="date" value={f.pagData} onChange={set("pagData")} max={hoje()} />
+              </Campo>
+              <Campo rotulo="Valor pago (R$)">
+                <input
+                  className={campo}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="0.01"
+                  placeholder="0,00"
+                  value={f.pagValor}
+                  onChange={(e) =>
+                    setF((x) => ({
+                      ...x,
+                      pagValor: e.target.value,
+                      pagData: x.pagData || (e.target.value ? hoje() : ""),
+                    }))
+                  }
+                />
+              </Campo>
+              <Campo rotulo="Forma de pagamento" cheio>
+                <select className={campo} value={f.pagForma} onChange={set("pagForma")}>
+                  <option value="">Selecione…</option>
+                  {FORMAS_PAGAMENTO.map((fp) => (
+                    <option key={fp}>{fp}</option>
+                  ))}
+                </select>
+              </Campo>
+            </div>
+            {valorNum != null && (
+              <div className="mt-3 rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-mata-100">
+                Saldo a receber: <strong className={`tabular-nums ${saldoPrevisto ? "text-red-700" : "text-emerald-700"}`}>{dinheiro(saldoPrevisto)}</strong>
+              </div>
+            )}
+          </Secao>
+
+          <Campo rotulo="Observações">
+            <textarea className={`${campo} min-h-16`} value={f.obs} onChange={set("obs")} />
+          </Campo>
+
+          {erro && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{erro}</p>}
+
+          <div className="flex flex-wrap gap-2">
+            {emEdicao && (
+              <button type="button" className={`${btn.perigo} w-full sm:w-auto`} onClick={() => setCancelando(true)}>
+                Cancelar lançamento
+              </button>
+            )}
+            <button type="button" className={`${btn.secundario} ml-auto flex-1 sm:flex-none`} onClick={onFechar}>
+              {emEdicao ? "Voltar" : "Cancelar"}
+            </button>
+            <button className={`${btn.primario} flex-1 sm:flex-none`} disabled={salvando}>
+              {salvando ? "Salvando…" : emEdicao ? "Salvar alterações" : "Lançar locação"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      {cancelando && <CancelarLocacao caixa={caixa} onVoltar={() => setCancelando(false)} onConcluido={onFechar} />}
+    </>
+  );
+}
+
+/** Conferência antes de "Recolher e lançar": quem sai e quem entra. */
+function ResumoLancamento({ caixa, cliente, endereco }: { caixa: Caixa; cliente: string; endereco: string | null }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-base font-bold">
+        Confira antes de lançar a <span className="capitalize">{caixa.codigo}</span>
+      </p>
+      <div className="rounded-xl bg-amber-50 p-3 text-amber-900">
+        <div className="text-xs font-bold uppercase tracking-wide">Será recolhida</div>
+        <div className="mt-1 font-bold">{caixa.cliente || "Cliente não informado"}</div>
+        <div>{caixa.endereco || "Endereço não informado"}</div>
+        <div className="text-xs">Entregue em {formatarData(caixa.entrega)}</div>
+      </div>
+      <div className="rounded-xl bg-mata-50 p-3 text-mata-900">
+        <div className="text-xs font-bold uppercase tracking-wide">Vai para o novo cliente</div>
+        <div className="mt-1 font-bold">{cliente}</div>
+        <div>{endereco || "Endereço não informado"}</div>
+      </div>
+      <p className="text-xs text-stone-600">Se era só para recolher, volte e use “Só recolher”.</p>
+    </div>
   );
 }
 

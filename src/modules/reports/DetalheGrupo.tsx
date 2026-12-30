@@ -1,6 +1,6 @@
 "use client";
 
-import { diasDeAtraso, statusPrazo, dinheiro, diasComCliente, formatarData, type Dimensao, type GrupoMovimento } from "@/lib/utils";
+import { ROTULO_TIPO, diasDeAtraso, ehTroca, statusPrazo, dinheiro, diasComCliente, formatarData, type Dimensao, type GrupoMovimento } from "@/lib/utils";
 import { Kpi, Painel, Tag } from "@/components/ui";
 
 export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao }) {
@@ -16,6 +16,11 @@ export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao 
         Valor <strong>{dinheiro(grupo.valor)}</strong> · recebido <strong className="text-emerald-700">{dinheiro(grupo.pago)}</strong> · em aberto{" "}
         <strong className="text-red-700">{dinheiro(grupo.saldo)}</strong>
       </p>
+      {grupo.trocas > 0 && (
+        <p className="mt-1 text-sm">
+          Trocas <strong>{grupo.trocas}</strong> · valor das trocas <strong>{dinheiro(grupo.valorTrocas)}</strong>
+        </p>
+      )}
 
       <div className="mt-4 space-y-2">
         {grupo.movimentos.map((m) => {
@@ -28,9 +33,11 @@ export function Detalhe({ grupo, dim }: { grupo?: GrupoMovimento; dim: Dimensao 
                   {/* Mostra o que NÃO é a dimensão escolhida */}
                   <div className="font-bold capitalize text-mata-950">{dim === "caixa" ? m.cliente : m.caixa}</div>
                   <div className="text-sm text-stone-600">{dim === "endereco" ? m.cliente : m.endereco || "Sem endereço"}</div>
+                  <div className="text-xs text-stone-500">{ROTULO_TIPO[m.tipo]}</div>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <Tag valor={m.situacao} />
+                  {ehTroca(m) && <Tag valor="Troca" />}
                   {m.situacao !== "RECOLHIDA" && statusPrazo(m) !== "NO PRAZO" && <Tag valor={statusPrazo(m)} />}
                 </div>
               </div>

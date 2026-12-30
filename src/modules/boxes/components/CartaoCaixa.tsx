@@ -2,10 +2,24 @@
 
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
-import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua } from "@/lib/utils";
-import { Tag, btn } from "@/components/ui";
+import { alerta, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, podeTrocar } from "@/lib/utils";
+import { MenuAcoes, Tag, btn } from "@/components/ui";
 
-export function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: { caixa: Caixa; onEditar: () => void; onNovaLocacao: () => void; onRecolher: () => void }) {
+export function CartaoCaixa({
+  caixa: c,
+  onEditar,
+  onNovaLocacao,
+  onRecolher,
+  onTrocar,
+  onCancelar,
+}: {
+  caixa: Caixa;
+  onEditar: () => void;
+  onNovaLocacao: () => void;
+  onRecolher: () => void;
+  onTrocar: () => void;
+  onCancelar: () => void;
+}) {
   const { recebimentos } = useStore();
   const a = alerta(c);
   const d = diasAtePrazo(c);
@@ -24,11 +38,14 @@ export function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: {
             {a !== c.situacao && <Tag valor={a} />}
           </div>
         </div>
-        {rua && d !== null && (
-          <div className={`text-right text-xs font-semibold ${d < 0 ? "text-red-700" : d === 0 ? "text-amber-700" : "text-stone-500"}`}>
-            {d < 0 ? `${Math.abs(d)} d de atraso` : d === 0 ? "vence hoje" : `faltam ${d} d`}
-          </div>
-        )}
+        <div className="flex items-start gap-1">
+          {rua && d !== null && (
+            <div className={`text-right text-xs font-semibold ${d < 0 ? "text-red-700" : d === 0 ? "text-amber-700" : "text-stone-500"}`}>
+              {d < 0 ? `${Math.abs(d)} d de atraso` : d === 0 ? "vence hoje" : `faltam ${d} d`}
+            </div>
+          )}
+          {c.locacao && <MenuAcoes rotulo={`Mais opções da ${c.codigo}`} acoes={[{ rotulo: "Cancelar lançamento", perigo: true, onClick: onCancelar }]} />}
+        </div>
       </div>
 
       {rua ? (
@@ -66,21 +83,26 @@ export function CartaoCaixa({ caixa: c, onEditar, onNovaLocacao, onRecolher }: {
       )}
 
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
-        <button className={`${btn.secundario} flex-1 py-2`} onClick={onEditar}>
+        <button className={`${btn.secundario} flex-1 basis-[45%] py-2`} onClick={onEditar}>
           Editar
         </button>
         {mapa && rua && (
-          <a className={`${btn.secundario} flex-1 py-2`} href={mapa} target="_blank" rel="noopener noreferrer">
+          <a className={`${btn.secundario} flex-1 basis-[45%] py-2`} href={mapa} target="_blank" rel="noopener noreferrer">
             {temGps ? "📍 Mapa" : "Endereço"}
           </a>
         )}
+        {podeTrocar(c) && (
+          <button className={`${btn.primario} flex-1 basis-[45%] py-2`} onClick={onTrocar}>
+            Trocar
+          </button>
+        )}
         {rua ? (
-          <button className={`${btn.primario} flex-1 py-2`} onClick={onRecolher}>
+          <button className={`${btn.primario} flex-1 basis-[45%] py-2`} onClick={onRecolher}>
             Recolher
           </button>
         ) : (
           c.situacao !== "PENDÊNCIA" && (
-            <button className={`${btn.primario} flex-1 py-2`} onClick={onNovaLocacao}>
+            <button className={`${btn.primario} flex-1 basis-[45%] py-2`} onClick={onNovaLocacao}>
               Nova locação
             </button>
           )

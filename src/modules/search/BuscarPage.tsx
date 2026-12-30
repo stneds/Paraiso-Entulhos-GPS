@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { useStore } from "@/lib/store";
 import type { Caixa } from "@/lib/types";
-import { alerta, buscarCaixas, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua } from "@/lib/utils";
-import { Tag, btn, useUI } from "@/components/ui";
+import { alerta, buscarCaixas, diasAtePrazo, dinheiro, financeiroLocacao, formatarData, linkMapa, naRua, podeTrocar } from "@/lib/utils";
+import { MenuAcoes, Tag, btn, useUI } from "@/components/ui";
 import { JanelaCaixa, type AberturaCaixa } from "@/modules/boxes/forms/CaixaForm";
 
 /** Busca rápida: digita o número da caixa, vê onde ela está e age em um toque. */
@@ -105,13 +105,18 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
             {a !== c.situacao && <Tag valor={a} />}
           </div>
         </div>
-        {rua && d !== null && (
-          <div
-            className={`rounded-xl px-2.5 py-1.5 text-right text-xs font-bold ${d < 0 ? "bg-red-50 text-red-700" : d === 0 ? "bg-amber-50 text-amber-700" : "bg-stone-50 text-stone-600"}`}
-          >
-            {d < 0 ? `${Math.abs(d)} dias de atraso` : d === 0 ? "vence hoje" : `faltam ${d} dias`}
-          </div>
-        )}
+        <div className="flex items-start gap-1">
+          {rua && d !== null && (
+            <div
+              className={`rounded-xl px-2.5 py-1.5 text-right text-xs font-bold ${d < 0 ? "bg-red-50 text-red-700" : d === 0 ? "bg-amber-50 text-amber-700" : "bg-stone-50 text-stone-600"}`}
+            >
+              {d < 0 ? `${Math.abs(d)} dias de atraso` : d === 0 ? "vence hoje" : `faltam ${d} dias`}
+            </div>
+          )}
+          {c.locacao && (
+            <MenuAcoes rotulo={`Mais opções da ${c.codigo}`} acoes={[{ rotulo: "Cancelar lançamento", perigo: true, onClick: () => abrir({ tipo: "cancelar", caixa: c }) }]} />
+          )}
+        </div>
       </div>
 
       {rua ? (
@@ -137,9 +142,20 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
       )}
 
       <div className="mt-4 grid grid-cols-2 gap-2">
+        {/* Mesmo tamanho e destaque: quem só quer recolher não pode cair no lançamento por engano. */}
         {rua && (
-          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir({ tipo: "locacao", caixa: c })}>
-            ⟲ Recolher e lançar novo cliente
+          <>
+            <button className={`${btn.primario} px-3 py-3.5 text-base leading-tight`} onClick={soRecolher}>
+              Só recolher
+            </button>
+            <button className={`${btn.primario} px-3 py-3.5 text-base leading-tight`} onClick={() => abrir({ tipo: "locacao", caixa: c })}>
+              Recolher e lançar novo cliente
+            </button>
+          </>
+        )}
+        {podeTrocar(c) && (
+          <button className={`${btn.primario} col-span-2 py-3.5 text-base`} onClick={() => abrir({ tipo: "trocar", caixa: c })}>
+            Trocar
           </button>
         )}
         {livre && (
@@ -147,17 +163,12 @@ function Resultado({ caixa: c, destaque, abrir }: { caixa: Caixa; destaque: bool
             + Nova locação
           </button>
         )}
-        {rua && (
-          <button className={btn.secundario} onClick={soRecolher}>
-            Só recolher
-          </button>
-        )}
         {mapa && rua && (
           <a className={btn.secundario} href={mapa} target="_blank" rel="noopener noreferrer">
             📍 Mapa
           </a>
         )}
-        <button className={`${btn.secundario} col-span-2`} onClick={() => abrir({ tipo: "editar", caixa: c })}>
+        <button className={`${btn.secundario} ${mapa && rua ? "" : "col-span-2"}`} onClick={() => abrir({ tipo: "editar", caixa: c })}>
           {rua ? "Editar locação" : "Editar caixa"}
         </button>
       </div>

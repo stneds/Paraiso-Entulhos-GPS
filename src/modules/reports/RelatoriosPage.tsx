@@ -1,9 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { buscarLocacoes, useStore, type LocacaoComRecebimentos } from "@/lib/store";
+import { buscarLocacoes, useStore } from "@/lib/store";
+import type { LocacaoComRecebimentos } from "@/lib/types";
 import {
   agrupar,
+  casaTipo,
+  ehTroca,
+  ROTULO_TIPO_RELATORIO,
+  TIPOS_RELATORIO,
+  type TipoRelatorio,
   casaStatus,
   diasDeAtraso,
   statusPrazo,
@@ -11,6 +17,7 @@ import {
   STATUS_ATUAIS,
   STATUS_RELATORIO,
   type StatusRelatorio,
+  ROTULO_TIPO,
   dinheiro,
   formatarData,
   hoje,
@@ -44,7 +51,7 @@ type TipoPeriodo = "mes" | "intervalo" | "tudo";
 type Visao = "grupos" | "lista";
 
 export function RelatoriosPage() {
-  const { caixas, locacoes, recebimentos, clientesPorId, pendentes, ultimaAtualizacao } = useStore();
+  const { caixas, locacoes, canceladas, recebimentos, clientesPorId, pendentes, ultimaAtualizacao } = useStore();
   const { aviso } = useUI();
   const [dim, setDim] = useState<Dimensao>("cliente");
   const [tipo, setTipo] = useState<TipoPeriodo>("mes");
@@ -54,6 +61,7 @@ export function RelatoriosPage() {
   const [selecionado, setSelecionado] = useState("");
   const [busca, setBusca] = useState("");
   const [status, setStatus] = useState<StatusRelatorio>("TODOS");
+  const [tipoLocacao, setTipoLocacao] = useState<TipoRelatorio>("TODOS");
   const [visao, setVisao] = useState<Visao>("grupos");
   const [ordem, setOrdem] = useState<Ordem>("atraso");
 
@@ -92,10 +100,12 @@ export function RelatoriosPage() {
     const sit = new Map(caixas.map((c) => [c.locacao_id, c.situacao]));
     const locais = new Set(locacoes.map((l) => l.id));
     const lista = locacoes.map((l) => paraMovimento(l, recebimentos, clientesPorId, sit.get(l.id)));
-    for (const l of doServidor ?? []) if (!locais.has(l.id)) lista.push(paraMovimento(l, l.recebimentos, clientesPorId, sit.get(l.id)));
-    return lista.sort((a, b) => (b.entrega || "").localeCompare(a.entrega || ""));
-  }, [caixas, locacoes, recebimentos, clientesPorId, doServidor]);
-  const doPeriodo = useMemo(() => (datasInvalidas ? [] : todos.filter((m) => noPeriodo(m, periodo.de, periodo.ate))), [todos, periodo.de, periodo.ate, datasInvalidas]);
+    // "canceladas": cancelamento feito neste aparelho que ainda não chegou ao servidor.
+    for (const l of doServidor ?? []) if (!locais.has(l.id) && !canceladas.has(l.id)) lista.push(paraMovimento(l, l.recebimentos, clientesPorId, sit.get(l.id)));
+    return lista.filter((m) => m !== null).sort((a, b) => (b.entrega || "").localeCompare(a.entrega || ""));
+  }, [caixas, locacoes, canceladas, recebimentos, clientesPorId, doServidor]);
+  const noPeriodoTodos = useMemo(() => (datasInvalidas ? [] : todos.filter((m) => noPeriodo(m, periodo.de, periodo.ate))), [todos, periodo.de, periodo.ate, datasInvalidas]);
+  const doPeriodo = useMemo(() => noPeriodoTodos.filter((m) => casaTipo(m, tipoLocacao)), [noPeriodoTodos, tipoLocacao]);
   const contagem = useMemo(() => {
     const c = {} as Record<StatusRelatorio, number>;
     for (const st of STATUS_RELATORIO) c[st] = doPeriodo.filter((m) => casaStatus(m, st)).length;
@@ -142,6 +152,8 @@ export function RelatoriosPage() {
     naRua: filtrados.filter((m) => m.situacao !== "RECOLHIDA").length,
     recolhidas: filtrados.filter((m) => m.situacao === "RECOLHIDA").length,
     grupos: grupos.length,
+    trocas: filtrados.filter(ehTroca).length,
+    valorTrocas: filtrados.reduce((a, m) => a + (ehTroca(m) ? (m.valor ?? 0) : 0), 0),
     valor: filtrados.reduce((a, m) => a + (m.valor ?? 0), 0),
     pago: filtrados.reduce((a, m) => a + m.pago, 0),
     saldo: filtrados.reduce((a, m) => a + (m.saldo ?? 0), 0),
@@ -156,6 +168,7 @@ export function RelatoriosPage() {
   }, [filtrados, busca, ordem]);
   const telefone = (m: Movimento) => (m.cliente_id ? clientesPorId.get(m.cliente_id)?.telefone : null) ?? null;
   const textoStatus = status === "TODOS" ? "" : ROTULO_STATUS[status];
+  const textoTipo = tipoLocacao === "TODOS" ? "" : ROTULO_TIPO_RELATORIO[tipoLocacao];
 
   function escolherStatus(s: StatusRelatorio) {
     setStatus(s);
@@ -194,6 +207,7 @@ export function RelatoriosPage() {
           ? "Relatório de locações"
           : `Relatório de locações ${d.rotulo.toLowerCase()}`;
     const detalhes = [`Período (data de entrega): ${textoPeriodo}`];
+    if (textoTipo) detalhes.push(`Tipo: ${textoTipo.toLowerCase()}`);
     if (grupo && textoStatus) detalhes.push(`Status: ${textoStatus}`);
     if (busca && !grupo) detalhes.push(`Filtro: "${busca}"`);
     if (listaPlana) detalhes.push(`Ordenado por: ${ORDENS.find(([id]) => id === ordem)![1].toLowerCase()}`);
@@ -203,6 +217,8 @@ export function RelatoriosPage() {
           movimentos: grupo.movimentos.length,
           naRua: grupo.naRua,
           recolhidas: grupo.recolhidas,
+          trocas: grupo.trocas,
+          valorTrocas: grupo.valorTrocas,
           valor: grupo.valor,
           pago: grupo.pago,
           saldo: grupo.saldo,
@@ -216,6 +232,12 @@ export function RelatoriosPage() {
       },
       { rotulo: "Coletar", valor: String(base.naRua) },
       { rotulo: "Recolhidas", valor: String(base.recolhidas) },
+      ...(base.trocas
+        ? [
+            { rotulo: "Trocas", valor: String(base.trocas) },
+            { rotulo: "Valor das trocas", valor: dinheiro(base.valorTrocas) },
+          ]
+        : []),
       ...(atrasosPdf.length
         ? [
             {
@@ -244,6 +266,7 @@ export function RelatoriosPage() {
         paisagem: true,
         colunas: [
           { titulo: "Caixa", largura: 20 },
+          { titulo: "Tipo", largura: 18 },
           { titulo: "Cliente", largura: 42 },
           { titulo: "Telefone", largura: 27 },
           { titulo: "Endereço" },
@@ -258,6 +281,7 @@ export function RelatoriosPage() {
           const atraso = diasDeAtraso(m);
           return [
             m.caixa.replace(/^caixa/i, "Caixa"),
+            ROTULO_TIPO[m.tipo].replace(" caixa)", ")"),
             m.cliente,
             telefone(m) ?? "",
             m.endereco ?? "",
@@ -271,20 +295,29 @@ export function RelatoriosPage() {
         }),
         destacar: (i, c) => {
           const m = listaPlana[i];
-          if (c === 7) return (diasDeAtraso(m) ?? 0) > 0;
-          if (c === 8) return statusPrazo(m) === "VENCIDO";
-          if (c === 9) return (m.saldo ?? 0) > 0;
+          if (c === 8) return (diasDeAtraso(m) ?? 0) > 0;
+          if (c === 9) return statusPrazo(m) === "VENCIDO";
+          if (c === 10) return (m.saldo ?? 0) > 0;
           return false;
         },
       };
     } else {
+      // Por cliente, mostra também quantas trocas ele fez e quanto somam.
+      const porCliente = dim === "cliente";
+      const trocas = (n: number, v: number) => (porCliente ? [String(n), v ? dinheiro(v) : "-"] : []);
       conteudo = {
-        paisagem: false,
+        paisagem: porCliente,
         colunas: [
           { titulo: d.singular },
           { titulo: "Locações", alinhar: "right", largura: 20 },
           { titulo: "Coletar", alinhar: "right", largura: 17 },
           { titulo: "Recolhidas", alinhar: "right", largura: 21 },
+          ...(porCliente
+            ? [
+                { titulo: "Trocas", alinhar: "right" as const, largura: 18 },
+                { titulo: "Valor das trocas", alinhar: "right" as const, largura: 30 },
+              ]
+            : []),
           { titulo: "Recebido", alinhar: "right", largura: 26 },
           { titulo: "Em aberto", alinhar: "right", largura: 26 },
         ],
@@ -293,15 +326,20 @@ export function RelatoriosPage() {
           String(g.movimentos.length),
           String(g.naRua),
           String(g.recolhidas),
+          ...trocas(g.trocas, g.valorTrocas),
           g.pago ? dinheiro(g.pago) : "-",
           g.saldo ? dinheiro(g.saldo) : "-",
         ]),
-        destacar: (i, c) => c === 5 && listaGrupos[i].saldo > 0,
+        destacar: (i, c) => c === (porCliente ? 7 : 5) && listaGrupos[i].saldo > 0,
         rodapeTabela: [
           `Total (${listaGrupos.length})`,
           String(listaGrupos.reduce((a, g) => a + g.movimentos.length, 0)),
           String(listaGrupos.reduce((a, g) => a + g.naRua, 0)),
           String(listaGrupos.reduce((a, g) => a + g.recolhidas, 0)),
+          ...trocas(
+            listaGrupos.reduce((a, g) => a + g.trocas, 0),
+            listaGrupos.reduce((a, g) => a + g.valorTrocas, 0),
+          ),
           dinheiro(listaGrupos.reduce((a, g) => a + g.pago, 0)),
           dinheiro(listaGrupos.reduce((a, g) => a + g.saldo, 0)),
         ],
@@ -312,7 +350,12 @@ export function RelatoriosPage() {
     setGerando(true);
     try {
       const arquivo = await gerarPdf({ titulo, detalhes, resumo, ...conteudo });
-      const nome = nomeArquivo("paraiso", status !== "TODOS" ? ROTULO_STATUS[status] : "locacoes", grupo?.nome ?? "", tipo === "mes" ? mes : hoje());
+      const nome = nomeArquivo(
+        "paraiso",
+        status !== "TODOS" ? ROTULO_STATUS[status] : tipoLocacao === "TROCAS" ? "trocas" : "locacoes",
+        grupo?.nome ?? "",
+        tipo === "mes" ? mes : hoje(),
+      );
       setPdf({ arquivo, nome, titulo, linhas: conteudo.linhas.length });
     } catch (e) {
       aviso("Não foi possível gerar o PDF: " + (e as Error).message);
@@ -410,6 +453,25 @@ export function RelatoriosPage() {
         </div>
 
         <div className="mt-4">
+          <div className="mb-1.5 text-[13px] font-semibold text-mata-900">Tipo</div>
+          <div className="-mx-1 flex flex-wrap gap-1.5 px-1">
+            {TIPOS_RELATORIO.map((t) => (
+              <button
+                key={t}
+                onClick={() => setTipoLocacao(t)}
+                aria-pressed={tipoLocacao === t}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${tipoLocacao === t ? "bg-mata-700 text-white" : "bg-white text-stone-600 ring-1 ring-mata-100"}`}
+              >
+                {ROTULO_TIPO_RELATORIO[t]}
+                <span className={`ml-1.5 rounded-full px-1.5 tabular-nums ${tipoLocacao === t ? "bg-white/20" : "bg-mata-50"}`}>
+                  {noPeriodoTodos.filter((m) => casaTipo(m, t)).length}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-4">
           <div className="mb-1.5 text-[13px] font-semibold text-mata-900">Status</div>
           <div className="-mx-1 flex flex-wrap gap-1.5 px-1">
             {STATUS_RELATORIO.map((st) => (
@@ -445,6 +507,7 @@ export function RelatoriosPage() {
           <div className="mb-3 mt-5 flex flex-wrap items-center justify-between gap-2">
             <p className="font-bold text-mata-900">
               {textoPeriodo}
+              {textoTipo && ` · ${textoTipo}`}
               {textoStatus && ` · ${textoStatus}`}
               {selecionado && ` · ${nomeSelecionado}`}
             </p>
@@ -487,6 +550,11 @@ export function RelatoriosPage() {
                 <Kpi rotulo="Recebido" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.pago)}</span>} tom="verde" />
                 <Kpi rotulo="Em aberto" valor={<span className="text-lg sm:text-2xl">{dinheiro(totais.saldo)}</span>} tom="vermelho" />
               </div>
+              {totais.trocas > 0 && (
+                <p className="mt-2 text-sm">
+                  Trocas <strong>{totais.trocas}</strong> · valor das trocas <strong>{dinheiro(totais.valorTrocas)}</strong>
+                </p>
+              )}
 
               <div className="nao-imprimir mt-4 flex flex-wrap gap-2">
                 <CampoBusca
@@ -528,6 +596,11 @@ export function RelatoriosPage() {
                                 {g.valor > 0 && ` · ${dinheiro(g.valor)}`}
                                 {g.saldo > 0 && <span className="text-red-700"> · {dinheiro(g.saldo)} em aberto</span>}
                               </div>
+                              {g.trocas > 0 && (
+                                <div className="mt-0.5 text-xs font-semibold text-violet-800">
+                                  {g.trocas} troca(s) · {dinheiro(g.valorTrocas)}
+                                </div>
+                              )}
                             </div>
                             <div className="shrink-0 text-right">
                               <div className="text-xl font-extrabold tabular-nums text-mata-900">{g.movimentos.length}</div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { dinheiro, formatarData, linkWhatsApp } from "@/lib/utils";
+import { dinheiro, ehTroca, formatarData, linkWhatsApp } from "@/lib/utils";
 import { Tag, Vazio, btn } from "@/components/ui";
 import type { Linha } from "./tipos";
 
@@ -26,7 +26,10 @@ export function ListaCobrancas({ linhas, inadimplente, onPagar }: { linhas: Linh
                 <div className="break-words font-bold text-mata-950">{x.cliente}</div>
                 <div className="text-sm capitalize text-stone-600">{x.l.caixa_codigo}</div>
               </div>
-              <Tag valor={inadimplente ? "INADIMPLENTE" : x.f.situacao} />
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <Tag valor={inadimplente ? "INADIMPLENTE" : x.f.situacao} />
+                {ehTroca(x.l) && <Tag valor="Troca" />}
+              </div>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-stone-50 p-2.5 text-xs">
               <div>

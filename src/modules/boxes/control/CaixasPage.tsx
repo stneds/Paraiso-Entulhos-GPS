@@ -76,6 +76,8 @@ export function CaixasPage({ modo, filtroInicial }: { modo: "caixas" | "recolher
               onEditar={() => setJanela({ tipo: "editar", caixa: c })}
               onNovaLocacao={() => setJanela({ tipo: "locacao", caixa: c })}
               onRecolher={() => confirmarRecolhimento(c)}
+              onTrocar={() => setJanela({ tipo: "trocar", caixa: c })}
+              onCancelar={() => setJanela({ tipo: "cancelar", caixa: c })}
             />
           ))}
         </div>

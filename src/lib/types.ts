@@ -44,6 +44,9 @@ export interface Cliente {
   email: string | null;
 }
 
+/** Como a locação começou: lançada do zero ou por troca (devolvendo a mesma caixa ou levando outra). */
+export type TipoLocacao = "locacao" | "troca_mesma" | "troca_outra";
+
 export interface Locacao extends Gps {
   id: string;
   caixa_id: string | null;
@@ -56,9 +59,17 @@ export interface Locacao extends Gps {
   prazo: string | null;
   valor: number | null;
   obs: string | null;
-  status: "ativa" | "encerrada";
+  /** "cancelada" = lançada por engano: fica só no banco e no Histórico, fora das telas e relatórios. */
+  status: "ativa" | "encerrada" | "cancelada";
   recolhida_em: string | null;
   encerrada_em: string | null;
+  cancelada_em?: string | null;
+  cancelamento_motivo?: string | null;
+  /** Ausente em dados salvos no aparelho antes da migração 009 (= "locacao"). */
+  tipo?: TipoLocacao;
+  /** Locação recolhida para dar lugar a esta ("Recolher e lançar novo cliente" ou troca) e a situação da caixa naquele momento. */
+  anterior_id?: string | null;
+  anterior_situacao?: Situacao | null;
 }
 
 export interface Recebimento {
@@ -69,6 +80,8 @@ export interface Recebimento {
   forma: FormaPagamento;
   obs: string | null;
 }
+
+export type LocacaoComRecebimentos = Locacao & { recebimentos: Recebimento[] };
 
 /** Registros financeiros antigos, importados da planilha. */
 export interface Pagamento {
@@ -117,6 +130,30 @@ export interface NovaLocacaoArgs {
   pagamento?: { id: string; data: string; valor: number; forma: FormaPagamento; obs?: string | null } | null;
 }
 
+/** Troca de caixa: encerra a locação atual e cria outra para o mesmo cliente e endereço. */
+export interface TrocarCaixaArgs {
+  id: string;
+  locacao_id: string;
+  /** Igual à caixa atual = mesma caixa. */
+  nova_caixa_id: string;
+  coletada_em: string;
+  entrega: string;
+  prazo: string | null;
+  valor: number;
+  obs: string | null;
+  pagamento?: NovaLocacaoArgs["pagamento"];
+}
+
+/** Onde a caixa está depois do cancelamento: no pátio ou ainda no cliente anterior. */
+export type DestinoCancelamento = "disponivel" | "reabrir";
+
+export interface CancelarLocacaoArgs {
+  locacao_id: string;
+  destino: DestinoCancelamento;
+  motivo: string;
+  em: string;
+}
+
 /** Operação gravada na fila offline e reenviada quando a conexão volta. */
 export type Operacao =
   | {
@@ -128,4 +165,15 @@ export type Operacao =
       em: string;
     }
   | { uid: string; tipo: "rpc"; rpc: "nova_locacao"; args: NovaLocacaoArgs; em: string; tabela?: undefined }
-  | { uid: string; tipo: "rpc"; rpc: "recolher_caixa"; args: { caixa_id: string; em: string }; em: string; tabela?: undefined };
+  | { uid: string; tipo: "rpc"; rpc: "trocar_caixa"; args: TrocarCaixaArgs; em: string; tabela?: undefined }
+  | { uid: string; tipo: "rpc"; rpc: "recolher_caixa"; args: { caixa_id: string; em: string }; em: string; tabela?: undefined }
+  | {
+      uid: string;
+      tipo: "rpc";
+      rpc: "cancelar_locacao";
+      args: CancelarLocacaoArgs;
+      em: string;
+      tabela?: undefined;
+      /** Só para a tela: a locação reaberta pode não estar entre as carregadas (quitada ou sem valor). Não vai para o banco. */
+      anterior?: LocacaoComRecebimentos;
+    };

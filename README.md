@@ -21,6 +21,12 @@ Sistema de acompanhamento de caixas de entulho (locação, recolhimento, finance
    recebimentos e as operações `nova_locacao` / `recolher_caixa`; importa os dados atuais) e, só depois
    que a nova versão do app estiver publicada, **`007_limpeza_legado.sql`** (apaga das caixas os dados
    de locação antigos, que já estão em `locacoes`).
+   Por fim, rode **`008_cancelar_locacao.sql`** (cancelamento de lançamento: status `cancelada` e a
+   operação `cancelar_locacao`). Ela vem **antes** de publicar a versão do app que usa o cancelamento.
+   Depois da 008, rode **`009_troca_de_caixa.sql`** (coluna `locacoes.tipo` e a operação `trocar_caixa`),
+   também **antes** de publicar a versão do app que usa a troca.
+   Se a 006 ou a 008 for executada de novo, rode as seguintes em ordem, até a 009 (elas recriam funções
+   na versão antiga).
 4. **Primeira conta**: *Authentication → Users → Add user* (e-mail + senha, marque *Auto Confirm User*).
    O **primeiro** usuário vira administrador. Para impedir cadastro público, desative
    *Authentication → Sign In / Providers → Allow new users to sign up*.
@@ -66,7 +72,7 @@ src/
 │  ├─ home/                 Visão geral
 │  ├─ search/               Busca rápida
 │  ├─ boxes/                Caixas: control/ (lista e Recolher), map/ (mapa de caixas),
-│  │                        forms/ (caixa e locação), components/ (cartão, recolhimento)
+│  │                        forms/ (caixa, locação, troca e cancelamento), components/ (cartão, recolhimento)
 │  ├─ finance/              Pendentes, inadimplentes, recebidos, planilha antiga, informar pagamento
 │  ├─ reports/              Página, lista de locações, detalhe, ordenação e janela do PDF
 │  ├─ history/              Histórico de alterações
@@ -88,7 +94,21 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
 ## Telas
 
 - **Buscar** – digite o número da caixa (ex.: `59`) e veja onde ela está; um botão faz
-  **“Recolher e lançar novo cliente”** de uma vez (uma única transação no banco).
+  **“Recolher e lançar novo cliente”** de uma vez (uma única transação no banco), depois de confirmar
+  quem sai e quem entra. **“Só recolher”** tem o mesmo destaque.
+- **Cancelar lançamento** (menu ⋮ do cartão, em Buscar, Caixas e Mapa, e dentro de Editar locação) –
+  desfaz uma locação lançada por engano. Só vale para a locação atual e sem pagamento; pede o motivo e onde a caixa está: *no pátio*
+  (fica DISPONÍVEL) ou *ainda no cliente anterior* (a locação recolhida por “Recolher e lançar” é
+  reaberta com os mesmos dados). A cancelada não é apagada: sai das telas, do financeiro, dos relatórios
+  e do PDF, e fica registrada no Histórico. Lançamentos feitos antes da migração 008 não guardam a
+  locação anterior, então só podem voltar para o pátio.
+- **Trocar** (Buscar, cartão da caixa e cartão do mapa; só para caixa na rua) – a caixa encheu e o cliente
+  pediu a troca. *Outra caixa*: leva uma DISPONÍVEL e a antiga volta ao pátio. *Mesma caixa*: recolhe,
+  descarta e devolve a mesma (recomendada quando não há caixa no pátio). A troca encerra a locação atual e
+  cria outra para o mesmo cliente, endereço e local no mapa, com valor (obrigatório), prazo e pagamentos
+  próprios; o saldo da anterior continua nela. Aparece com a etiqueta **Troca** no Financeiro e nos
+  Relatórios. Cancelar uma troca pode desfazê-la: a locação anterior é reaberta na caixa original, se esta
+  ainda estiver DISPONÍVEL.
 - **Visão geral** – situação das caixas, a receber, inadimplência e alertas de prazo.
 - **Caixas** (lista suspensa) – **Controle de caixas** e **Mapa de caixas** (mapa navegável com um pino
   por caixa na rua, colorido pelo prazo; tocar no pino mostra cliente, endereço, datas e pagamento).
@@ -102,7 +122,8 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
   *Informar pagamento* pede data, valor e forma (permite pagamento parcial).
 - **Relatórios** – movimento **por cliente, por caixa e por endereço**, por mês ou datas, com valor,
   recebido e em aberto. Filtro de **status** (coletar, prazo vencido, vence hoje, no prazo, sem prazo,
-  para recolher, recolhidas, recolhidas com atraso, pagamento em aberto) e **lista de locações** com
+  para recolher, recolhidas, recolhidas com atraso, pagamento em aberto), filtro de **tipo** (locações ou
+  trocas, com a quantidade e o valor das trocas por cliente) e **lista de locações** com
   dias de atraso, cliente/telefone, entrega e prazo. **Gerar PDF** monta o relatório no próprio aparelho
   (jsPDF, ~40 KB) seguindo os filtros, com botões para enviar no WhatsApp (menu de compartilhamento
   do celular), baixar ou abrir. Não há exportação para planilha.

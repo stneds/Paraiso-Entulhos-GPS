@@ -18,6 +18,8 @@ export function Tag({ valor }: { valor: string }) {
         ? "bg-emerald-100 text-emerald-800"
         : valor === "LOCADO"
           ? "bg-sky-100 text-sky-800"
-          : "bg-stone-100 text-stone-700";
+          : valor === "Troca"
+            ? "bg-violet-100 text-violet-800"
+            : "bg-stone-100 text-stone-700";
   return <span className={`inline-block whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-bold tracking-wide ${cor}`}>{valor}</span>;
 }

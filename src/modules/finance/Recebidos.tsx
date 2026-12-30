@@ -2,8 +2,8 @@
 
 import { useMemo } from "react";
 import { useStore, type RecebimentoComLocacao } from "@/lib/store";
-import { dinheiro, formatarData, mesAnterior, mesSeguinte, nomeCliente, nomeDoMes } from "@/lib/utils";
-import { Vazio, btn, campo } from "@/components/ui";
+import { dinheiro, ehTroca, formatarData, mesAnterior, mesSeguinte, nomeCliente, nomeDoMes } from "@/lib/utils";
+import { Tag, Vazio, btn, campo } from "@/components/ui";
 
 export function Recebidos({
   mes,
@@ -60,6 +60,7 @@ export function Recebidos({
                       {formatarData(r.data)} · {r.locacoes?.caixa_codigo ?? "—"} · {r.forma.toLowerCase()}
                     </div>
                   </div>
+                  {ehTroca(r.locacoes) && <Tag valor="Troca" />}
                   <div className="shrink-0 font-bold tabular-nums text-emerald-700">{dinheiro(r.valor)}</div>
                 </li>
               ))}

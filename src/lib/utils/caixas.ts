@@ -1,5 +1,5 @@
 // Regras das caixas: prazo, alerta, código e busca.
-import type { Alerta, Caixa } from "@/lib/types";
+import type { Alerta, Caixa, CaixaRow, Locacao, TipoLocacao } from "@/lib/types";
 import { hoje } from "./datas";
 import { normalizar } from "./texto";
 
@@ -20,6 +20,16 @@ export function alerta(c: Caixa): Alerta {
 }
 
 export const naRua = (c: Pick<Caixa, "situacao" | "locacao_id">) => !!c.locacao_id || c.situacao === "LOCADO" || c.situacao === "RECOLHER";
+
+/** No pátio, pronta para sair. */
+export const estaDisponivel = (c: Pick<CaixaRow, "situacao" | "locacao_id">) => c.situacao === "DISPONÍVEL" && !c.locacao_id;
+
+/** Só caixa com locação ativa, na rua, pode ser trocada. */
+export const podeTrocar = (c: Pick<CaixaRow, "situacao" | "locacao_id">) => !!c.locacao_id && (c.situacao === "LOCADO" || c.situacao === "RECOLHER");
+
+export const ROTULO_TIPO: Record<TipoLocacao, string> = { locacao: "Locação", troca_mesma: "Troca (mesma caixa)", troca_outra: "Troca (outra caixa)" };
+
+export const ehTroca = (l: Pick<Locacao, "tipo"> | null | undefined) => l?.tipo === "troca_mesma" || l?.tipo === "troca_outra";
 
 export function linkMapa(lat: number, lng: number): string {
   return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(`${lat},${lng}`);
