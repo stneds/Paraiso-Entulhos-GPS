@@ -137,11 +137,13 @@ Formatação: Prettier com `printWidth` 180 (`.prettierrc`).
   (jsPDF, ~40 KB) seguindo os filtros, com botões para enviar no WhatsApp (menu de compartilhamento
   do celular), baixar ou abrir. Não há exportação para planilha.
 - **Histórico** – gerado no banco por triggers, com a conta autora.
-- **Configurações** (lista suspensa) – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail
-  opcionais; editar e excluir), **Materiais** (nome, unidade e preço; todos cadastram e editam, só o
-  administrador desativa ou reativa; mudança de preço vai para o Histórico), **Backup** (só administrador e com internet: baixa um JSON com todas as
-  tabelas de dados; se alguma falhar, nada é baixado) e **Usuários** (só administrador). Senhas só são alteradas pelo
-  administrador: gera senha temporária para outra pessoa (que cria a própria no 1º acesso) ou define a sua.
+- **Configurações** (lista suspensa), em dois blocos:
+  - **Sistema** (só administrador) – **Backup** (com internet: baixa um JSON com todas as tabelas de dados; se
+    alguma falhar, nada é baixado) e **Usuários**. Senhas só são alteradas pelo administrador: gera senha
+    temporária para outra pessoa (que cria a própria no 1º acesso) ou define a sua.
+  - **Cadastros** – **Clientes** (nome obrigatório; CPF/CNPJ, telefone e e-mail opcionais; editar e excluir) e
+    **Materiais** (nome, unidade e preço; todos cadastram e editam, só o administrador desativa ou reativa;
+    mudança de preço vai para o Histórico).
 
 ## Login diário
 

@@ -17,6 +17,8 @@ export type ItemGrupo = {
   rotulo: string;
   icone: string;
   soAdmin?: boolean;
+  /** Título do bloco dentro da lista; itens do mesmo bloco ficam juntos. */
+  secao?: string;
 };
 
 /** Módulos que abrem como lista suspensa no menu. */
@@ -26,10 +28,10 @@ export const GRUPO_CAIXAS: ItemGrupo[] = [
 ];
 
 export const GRUPO_CONFIG: ItemGrupo[] = [
-  { id: "clientes", rotulo: "Clientes", icone: "☺" },
-  { id: "materiais", rotulo: "Materiais", icone: "◈" },
-  { id: "usuarios", rotulo: "Usuários", icone: "⚿", soAdmin: true },
-  { id: "backup", rotulo: "Backup", icone: "⇩", soAdmin: true },
+  { id: "backup", rotulo: "Backup", icone: "⇩", soAdmin: true, secao: "Sistema" },
+  { id: "usuarios", rotulo: "Usuários", icone: "⚿", soAdmin: true, secao: "Sistema" },
+  { id: "clientes", rotulo: "Clientes", icone: "☺", secao: "Cadastros" },
+  { id: "materiais", rotulo: "Materiais", icone: "◈", secao: "Cadastros" },
 ];
 
 export const PAGINAS_CAIXAS = GRUPO_CAIXAS.map((c) => c.id);
